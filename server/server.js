@@ -42,6 +42,10 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', require('./routes/auth.routes'));
 app.use('/api/portafolios', require('./routes/portafolios.routes'));
 app.use('/api/dashboard', require('./routes/dashboard.routes'));
+app.use('/api/noticias', require('./routes/noticias.routes'));
+app.use('/api/mercado', require('./routes/mercado.routes'));
+app.use('/api/activos', require('./routes/activos.routes'));
+app.use('/api/plantillas', require('./routes/plantillas.routes'));
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });

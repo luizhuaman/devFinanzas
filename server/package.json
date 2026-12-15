@@ -9,7 +9,10 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "db:migrate": "node db/migrate.js",
-    "db:setup": "node scripts/setup_db.js"
+    "db:setup": "node scripts/setup_db.js",
+    "db:seed:noticias": "node scripts/seed_noticias.js",
+    "db:seed:mercado": "node scripts/seed_mercado.js",
+    "db:backfill:efectivo": "node scripts/backfill_efectivo.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

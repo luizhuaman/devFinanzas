@@ -24,4 +24,19 @@ async function checkConnection() {
   return rows[0]?.ok === 1;
 }
 
-module.exports = { pool, query, checkConnection };
+async function withTransaction(handler) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await handler(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { pool, query, checkConnection, withTransaction };

@@ -27,6 +27,74 @@ async function main() {
   const pj = await pf.json();
   console.log('portafolios', pf.status, (pj.portafolios || []).map((p) => p.nombre).join(', '));
 
+  if (pj.portafolios?.[0]) {
+    const det = await fetch(`${base}/api/portafolios/${pj.portafolios[0].id}`, { headers: auth });
+    const dj2 = await det.json();
+    console.log(
+      'detalle portafolio',
+      det.status,
+      'efectivo:',
+      JSON.stringify(dj2.saldos),
+      'posiciones:',
+      (dj2.posiciones || []).length,
+      'movimientos:',
+      (dj2.movimientos || []).length,
+      'dividendos:',
+      (dj2.dividendos || []).length
+    );
+  }
+
+  const activosRes = await fetch(`${base}/api/activos`, { headers: auth });
+  const activosJson = await activosRes.json();
+  console.log('activos', activosRes.status, (activosJson.activos || []).length);
+
+  const plantillasRes = await fetch(`${base}/api/plantillas`, { headers: auth });
+  const plantillasJson = await plantillasRes.json();
+  console.log(
+    'plantillas',
+    plantillasRes.status,
+    'brokers:',
+    (plantillasJson.brokers || []).length
+  );
+
+  const news = await fetch(`${base}/api/noticias`, { headers: auth });
+  const nj = await news.json();
+  console.log(
+    'noticias',
+    news.status,
+    'total:',
+    nj.total,
+    'primeras:',
+    (nj.noticias || []).slice(0, 2).map((n) => n.simbolo || n.categoria).join(', ')
+  );
+
+  const newsMine = await fetch(`${base}/api/noticias?misActivos=true`, { headers: auth });
+  const nmj = await newsMine.json();
+  console.log(
+    'noticias misActivos',
+    newsMine.status,
+    'total:',
+    nmj.total,
+    'simbolos:',
+    [...new Set((nmj.noticias || []).map((n) => n.simbolo))].join(', ')
+  );
+
+  for (const mercado of ['nyse', 'bvl']) {
+    const mk = await fetch(`${base}/api/mercado?mercado=${mercado}`, { headers: auth });
+    const mj = await mk.json();
+    const first = (mj.simbolos || [])[0];
+    console.log(
+      'mercado',
+      mercado,
+      mk.status,
+      'fuente:',
+      mj.fuente,
+      'simbolos:',
+      (mj.simbolos || []).length,
+      first ? `${first.simbolo}=${first.ultimo} ${first.moneda}` : mj.error || ''
+    );
+  }
+
   const me = await fetch(`${base}/api/auth/me`, { headers: auth });
   console.log('me', me.status, (await me.json()).user?.email);
 }

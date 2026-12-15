@@ -81,29 +81,11 @@ async function ensurePortfolio(userId) {
 }
 
 async function seed() {
-  const userId = await upsertDemoUser();
+  await upsertDemoUser();
 
   const assetIds = {};
   for (const asset of ASSETS) {
     assetIds[asset.simbolo] = await upsertAsset(asset);
-  }
-
-  const portfolioId = await ensurePortfolio(userId);
-
-  const txCount = await query(
-    'SELECT COUNT(*)::int AS n FROM transacciones WHERE portafolio_id = $1',
-    [portfolioId]
-  );
-
-  if (txCount.rows[0].n === 0) {
-    for (const tx of TRANSACTIONS) {
-      await query(
-        `INSERT INTO transacciones
-           (portafolio_id, activo_id, tipo, fecha, cantidad, precio_unitario, comision, moneda, tipo_cambio)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'USD', 1)`,
-        [portfolioId, assetIds[tx.simbolo], tx.tipo, tx.fecha, tx.cantidad, tx.precio, tx.comision]
-      );
-    }
   }
 
   for (const [simbolo, fecha, precio] of PRICES) {

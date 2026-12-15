@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
+  FileText,
   LayoutDashboard,
   LogOut,
+  Newspaper,
+  TrendingUp,
   User,
   Wallet,
 } from 'lucide-react';
@@ -14,7 +16,9 @@ import ThemeToggle from './ThemeToggle.jsx';
 const NAV = [
   { key: 'dashboard', label: 'Inicio', icon: LayoutDashboard },
   { key: 'portafolios', label: 'Portafolios', icon: Wallet },
-  { key: 'transacciones', label: 'Movimientos', icon: ArrowLeftRight },
+  { key: 'noticias', label: 'Noticias', icon: Newspaper },
+  { key: 'mercado', label: 'Mercado', icon: TrendingUp },
+  { key: 'plantillas', label: 'Plantillas', icon: FileText },
   { key: 'perfil', label: 'Perfil', icon: User },
 ];
 

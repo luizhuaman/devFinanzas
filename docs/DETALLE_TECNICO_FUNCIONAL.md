@@ -53,9 +53,12 @@ El **MVP** entregado incluye:
 | **Autenticación** | Registro, login, refresh de token, sesión persistente, logout. | ✅ Implementado |
 | **Portafolios** | Listar y crear portafolios por usuario (scoped). | ✅ Implementado (GET/POST) |
 | **Activos** | Catálogo de instrumentos (símbolo, tipo, mercado local/extranjero, bolsa, moneda). | 🟡 Datos/seed; sin CRUD/UI |
-| **Transacciones** | Compras, ventas y dividendos por portafolio/activo. | 🟡 Modelo + seed; vista placeholder |
+| **Transacciones / Efectivo / Dividendos** | Detalle de portafolio con posiciones, movimientos y dividendos; alta de compras/ventas (descontando/abonando efectivo), depósitos/retiros PEN/USD y dividendos en acciones liberadas o efectivo PEN/USD. Comisiones y costos calculados automáticamente desde la plantilla del broker. | ✅ Implementado |
+| **Plantillas** | Brokers con plantillas versionadas por fecha de vigencia (`%` comisión compra/venta, costo fijo depósito/retiro). Cada portafolio tiene un broker asociado y usa la versión vigente a la fecha del movimiento. | ✅ Implementado |
 | **Precios** | Precios de cierre por activo y fecha para valuación. | 🟡 Modelo + seed; sin API/UI |
-| **Dashboard** | KPIs, distribución por activo y Local vs Extranjero. | ✅ Implementado |
+| **Dashboard** | Rendimiento de todas las inversiones por moneda y broker: evolución del portafolio por periodo (Semana/Mes/Año/Total), TWR con explicación, resumen por moneda y por broker. | ✅ Implementado |
+| **Noticias** | Noticias financieras globales desde BD: búsqueda, filtro por categoría y filtro “Mis activos”. | ✅ Implementado (pestaña Noticias; Eventos/Ranking próximamente) |
+| **Mercado** | Cotizaciones en línea de acciones principales NYSE (Yahoo Finance) y BVL (TradingView scanner), con watchlist y alta de símbolos. | ✅ Implementado (actualización cada 5 min + refresco manual) |
 | **Perfil** | Datos del usuario y cierre de sesión. | ✅ Implementado |
 | **Tema** | Claro/oscuro persistente con ícono luna/sol. | ✅ Implementado |
 | **Navegación** | Sidebar plegable (desktop) + bottom-nav (móvil). | ✅ Implementado |
@@ -122,13 +125,59 @@ Para el usuario autenticado:
 2. `POST /api/portafolios` inserta con `usuario_id` del token (moneda base por defecto `USD`).
 3. La vista recarga la lista (`GET /api/portafolios`).
 
-### 6.5 Dashboard
-1. `GET /api/dashboard` ejecuta la consulta CTE (sección 9.4).
-2. El front muestra: 4 KPI cards, Pie de distribución por activo, Bar de Local vs Extranjero y lista de posiciones.
+### 6.5 Dashboard (Rendimiento)
+1. `GET /api/dashboard?periodo=semana|mes|ano|total&moneda=USD|PEN` calcula:
+   - `por_moneda`: valor actual, efectivo, invertido, ganancia y rentabilidad % por moneda (sin conversión FX).
+   - `por_broker`: portafolios y métricas por moneda agrupadas por broker (incluye “Sin broker”).
+   - `historial`: serie diaria/semanal de valor del portafolio en la moneda seleccionada (precios de cierre disponibles) con flujos externos.
+   - `resumen_periodo`: valor actual, inversión neta, ganancia aprox., rendimiento simple y **TWR** (rentabilidad ponderada por tiempo, elimina el efecto de depósitos/retiros).
+2. El front muestra: selector PEN/USD, tarjeta “Evolución de tu portafolio” con gráfico y periodos, tarjeta Rendimiento TWR con modal explicativo (“¿Cómo calculamos tu rendimiento?”), resumen por moneda y rendimiento por broker.
 
 ### 6.6 Tema y menú
 - Ícono luna/sol alterna `data-theme` en `<html>` y persiste en `localStorage` (`df_theme`).
 - Flecha `‹`/`›` pliega el sidebar de 250px a 72px mostrando solo íconos y el logo resumido `DF` (D en color texto, F en azul); persiste en `localStorage` (`df_sidebar`).
+
+### 6.7 Noticias
+1. El ítem **Noticias** (icono `Newspaper`) se ubica en el menú entre Portafolios y Movimientos (sidebar y bottom-nav) y abre `#/noticias`.
+2. `NoticiasView` consume `GET /api/noticias` con los filtros activos:
+   - `q` (búsqueda con debounce de 300 ms sobre título, resumen, fuente y símbolo),
+   - `categoria` (`Todos` o una de `Empresas`, `Economía`, `Mercados`, `Política`, `Tecnología`),
+   - `misActivos=true` (solo noticias cuyo `simbolo` coincide con activos de los portafolios del usuario).
+3. El backend devuelve `{ noticias, categorias, total }` ordenado por `fecha_publicacion DESC`; el front muestra cards con símbolo, fuente/fecha, categoría, título (enlace si hay `url`) y resumen.
+4. Las pestañas `EVENTOS` y `RANKING` se muestran deshabilitadas (“Próximamente”).
+
+### 6.8 Mercado
+1. El ítem **Mercado** (icono `TrendingUp`) se ubica en el menú entre Noticias y Movimientos y abre `#/mercado`.
+2. `MercadoView` carga `GET /api/mercado?mercado=nyse|bvl`; la última pestaña se guarda en `localStorage` (`df_mercado_tab`).
+3. El backend lee la watchlist de `mercado_simbolos` y consulta:
+   - **NYSE/NASDAQ** → Yahoo Finance Chart API (gratuita, sin key).
+   - **BVL** → TradingView scanner público (`scanner.tradingview.com/peru/scan`, sin key; Yahoo Finance no actualiza BVL desde 2019).
+4. Respuesta `{ mercado, fuente, actualizado_en, stale, simbolos[] }`; cada símbolo incluye último, apertura, máximo, mínimo, cambio, cambio %, volumen, hora y moneda.
+5. Caché en memoria del backend con TTL `MARKET_CACHE_TTL_SECONDS` (default `300` s); si el proveedor falla se devuelve la última caché con `stale: true`.
+6. El front refresca automáticamente cada `VITE_MARKET_REFRESH_MS` (default `300000` ms = 5 min) **solo si el mercado está abierto y la pestaña visible**; el botón **Actualizar** sigue disponible manualmente siempre.
+7. “Agregar símbolo” (`POST /api/mercado/simbolos`) valida el ticker contra el proveedor y lo incorpora a la watchlist (`409` si duplicado).
+8. **Horario de mercado**: lunes a viernes `09:00–16:00` hora Perú (`America/Lima`) para NYSE y BVL (sin contemplar feriados). El backend devuelve `sesion: { abierto, horario, zona }`; fuera de horario el front muestra “Mercado cerrado” y pausa el auto-refresh.
+
+### 6.9 Movimientos de portafolio (acciones, efectivo, dividendos)
+1. Al abrir un portafolio (`#/portafolios/:id`), `PortafolioDetalleView` consume `GET /api/portafolios/:id` y `GET /api/activos`.
+2. Se muestran KPIs (efectivo USD/PEN, valor en acciones, P&L), tabs **Posiciones / Movimientos / Dividendos** y botón **Agregar movimiento** con menú: **Acciones**, **Efectivo**, **Dividendo** e **Intercambio** (deshabilitado, “Próximamente”).
+3. **Acción** (`POST /api/portafolios/:id/transacciones`): Compra/Venta con fecha, cantidad, precio; permite crear un activo nuevo inline (`POST /api/activos`). La comisión se calcula automáticamente con la plantilla vigente del broker a la fecha (`%` compra o venta) y se guarda con `plantilla_id`. La compra valida y descuenta el efectivo disponible en la moneda del activo (opción **Nuevo fondo** registra un depósito previo en la misma transacción SQL, también con su costo de plantilla); la venta valida posición suficiente y abona el efectivo.
+4. **Efectivo** (`POST /api/portafolios/:id/efectivo`): Depositar/Retirar en PEN o USD; el costo fijo (`costo_deposito`/`costo_retiro`) se toma de la plantilla vigente a la fecha. Depósito acredita `monto − costo`; retiro debita `monto + costo` y valida saldo disponible.
+5. **Dividendo** (`POST /api/portafolios/:id/dividendos`): **Acciones liberadas** (suma cantidad al activo, costo 0) o **Efectivo PEN/USD** (suma al saldo de efectivo).
+6. **Saldo de efectivo** (derivado por moneda):
+   `saldo = Σ depósitos(monto − costo) − Σ retiros(monto + costo) − Σ compras(cantidad×precio + comisión) + Σ ventas(cantidad×precio − comisión) + Σ dividendos efectivo(monto)`.
+7. `scripts/backfill_efectivo.js` (`npm run db:backfill:efectivo`) es idempotente: crea un depósito inicial de 10,000 (o el total de compras si es mayor) en portafolios sin movimientos de efectivo.
+
+### 6.10 Plantillas de brokers (versiones por vigencia)
+1. El módulo **Plantillas** (`#/plantillas`) gestiona brokers y sus versiones. Cada versión define `vigente_desde`, `%` comisión compra, `%` comisión venta, costo fijo de depósito, costo fijo de retiro y moneda de los costos fijos.
+2. Al crear una versión para un broker existente se asigna `version = max + 1` y nombre sugerido `"{Broker} vN"` (ej. `Trii v1`, `Trii v2`); no se permite duplicar `vigente_desde` por broker (`409`). Las plantillas no se editan ni eliminan para preservar historial.
+3. Cada portafolio tiene `broker_id` (obligatorio al crear desde la UI; editable en la cabecera del detalle mediante `PATCH /api/portafolios/:id`). Los portafolios previos sin broker muestran un selector para asignarlo.
+4. Resolución: para un movimiento con fecha `F`, se usa la plantilla del broker con `vigente_desde <= F` más reciente. Si no existe, la operación se rechaza (`400`). Los movimientos guardan `plantilla_id`, `comision`/`costo` como snapshot.
+5. Estados mostrados en la vista: **Vigente** (última con `vigente_desde <= hoy`), **Programada** (fecha futura) e **Histórica** (anteriores).
+6. El detalle de portafolio se muestra dentro de un **carrusel** de portafolios (tabs con nombre y broker, flechas de desplazamiento horizontal y botón `+` con modal de creación: nombre, descripción y broker).
+7. **Editar / eliminar portafolio**: botones en la cabecera del detalle; el modal de edición permite cambiar nombre, descripción y broker/plantilla (`PATCH /api/portafolios/:id`); eliminar pide confirmación y borra el portafolio con sus movimientos en cascada (`DELETE /api/portafolios/:id`, `204`).
+8. **Selector PEN / USD** en el detalle: cambia los KPIs (efectivo, valor en acciones, costo, P&L) y filtra posiciones, movimientos y dividendos por la moneda elegida (`totales_por_moneda` devuelto por el detalle).
+9. El seed ya **no crea** el portafolio “Mi portafolio global” (se eliminó de la base y de `setup_db.js`).
 
 ---
 
@@ -138,13 +187,17 @@ Para el usuario autenticado:
 |---|---|---|---|
 | Login | `#/login` | Email/contraseña, ingreso, enlace a registro, toggle de tema. | ✅ |
 | Registro | `#/registro` | Nombre, email, contraseña, creación de cuenta, toggle de tema. | ✅ |
-| Dashboard | `#/dashboard` | 4 KPIs, gráfico de distribución, gráfico Local vs Extranjero, posiciones. | ✅ |
-| Portafolios | `#/portafolios` | Listar portafolios, crear nuevo. | ✅ |
-| Movimientos | `#/transacciones` | Placeholder “Próximamente” (CRUD y CSV en fase 2). | 🟡 |
+| Dashboard | `#/dashboard` | Rendimiento por moneda y broker, evolución con periodos, TWR + modal explicativo, resumen por moneda y broker. | ✅ |
+| Portafolios / carrusel | `#/portafolios` | Carrusel horizontal de portafolios (tabs con broker, flechas, botón `+` con modal de creación con broker), abre detalle del seleccionado. | ✅ |
+| Detalle de portafolio | `#/portafolios/:id` | Broker asignado/selector, selector PEN/USD, editar/eliminar portafolio, KPIs por moneda, tabs Posiciones/Movimientos/Dividendos, modales Acciones, Efectivo, Dividendo. | ✅ |
+| Plantillas | `#/plantillas` | Brokers y versiones con vigencia: `%` compra/venta, costo depósito/retiro, estados Vigente/Programada/Histórica; alta de nueva plantilla o nueva versión. | ✅ |
+| Noticias | `#/noticias` | Pestaña Noticias: búsqueda, filtro por categoría, filtro “Mis activos”, cards desde BD; Eventos/Ranking deshabilitados. | ✅ |
+| Mercado | `#/mercado` | Pestañas NYSE/BVL, tabla de cotizaciones (Último, Apertura, Máx, Mín, Cambio, %, Volumen, Hora), agregar símbolo, auto-refresh 5 min. | ✅ |
+
 | Perfil | `#/perfil` | Nombre, email, rol, cerrar sesión. | ✅ |
 | Shell / Layout | — | Sidebar plegable, bottom-nav móvil, topbar con toggle de tema. | ✅ |
 
-Rutas protegidas: `dashboard`, `portafolios`, `transacciones`, `perfil`. Si no hay sesión, redirige a `#/login`. Si hay sesión y se visita `login`/`registro`, redirige a `#/dashboard`.
+Rutas protegidas: `dashboard`, `portafolios`, `noticias`, `mercado`, `plantillas`, `perfil`. Si no hay sesión, redirige a `#/login`. Si hay sesión y se visita `login`/`registro`, redirige a `#/dashboard`. El antiguo módulo global `Movimientos` (`#/transacciones`) fue retirado del menú y rutas; el tab Movimientos se mantiene dentro del detalle de portafolio.
 
 ---
 
@@ -166,13 +219,26 @@ client/
    ├─ services/api.js        # fetch + tokens + auto-refresh
    ├─ components/
    │  ├─ Layout.jsx
-   │  └─ ThemeToggle.jsx
+   │  ├─ Modal.jsx
+   │  ├─ PortafoliosCarousel.jsx
+   │  ├─ ThemeToggle.jsx
+   │  └─ portfolio/
+   │     ├─ AccionModal.jsx
+   │     ├─ EfectivoModal.jsx
+   │     ├─ DividendoModal.jsx
+   │     └─ NuevoPortafolioModal.jsx
+   ├─ utils/
+   │  ├─ format.js           # money, number, todayIso
+   │  └─ plantillas.js       # resolverPlantilla(plantillas, fecha)
    └─ views/
       ├─ LoginView.jsx
       ├─ RegistroView.jsx
       ├─ DashboardView.jsx
       ├─ PortafoliosView.jsx
-      ├─ TransaccionesView.jsx
+      ├─ PortafolioDetalleView.jsx
+      ├─ NoticiasView.jsx
+      ├─ MercadoView.jsx
+      ├─ PlantillasView.jsx
       └─ PerfilView.jsx
 ```
 
@@ -223,10 +289,24 @@ server/
 ├─ routes/
 │  ├─ auth.routes.js
 │  ├─ portafolios.routes.js
-│  └─ dashboard.routes.js
+│  ├─ dashboard.routes.js
+│  ├─ noticias.routes.js
+│  ├─ mercado.routes.js
+│  ├─ activos.routes.js      # GET/POST catálogo de activos
+│  └─ plantillas.routes.js   # brokers + versiones de plantillas
+├─ services/
+│  ├─ mercado.service.js     # Yahoo Finance (NYSE) + TradingView scanner (BVL) + caché
+│  └─ plantillas.service.js  # resolverPlantilla(broker, fecha) + mapeo
 ├─ db/migrate.js             # runner SQL + schema_migrations
-├─ migrations/001_init.sql   # DDL
+├─ migrations/001_init.sql   # DDL base
+├─ migrations/002_noticias.sql # DDL noticias + índices
+├─ migrations/003_movimientos.sql # movimientos_efectivo + columnas de dividendo
+├─ migrations/004_mercado_simbolos.sql # DDL watchlist de mercado
+├─ migrations/005_plantillas.sql # brokers, plantillas, columnas broker_id/plantilla_id/costo
 ├─ scripts/setup_db.js       # migrate + seed demo
+├─ scripts/seed_noticias.js  # migrate + seed de noticias (idempotente)
+├─ scripts/seed_mercado.js   # migrate + seed watchlist NYSE/BVL
+├─ scripts/backfill_efectivo.js # depósito inicial en portafolios sin efectivo
 ├─ scripts/smoke.mjs         # smoke test manual
 └─ .env.example
 ```
@@ -234,7 +314,7 @@ server/
 ### 9.2 `server.js`
 - Carga `dotenv`, `express.json({ limit: '1mb' })`.
 - **CORS**: función que permite orígenes en `CORS_ORIGINS` (lista separada por comas) y, si `ALLOW_VERCEL_PREVIEWS=true`, cualquier `https://<subdominio>.vercel.app`. Origen no permitido → `callback(null, false)`.
-- Rutas montadas: `/api/auth`, `/api/portafolios`, `/api/dashboard`; `GET /` informativo; `GET /api/health`.
+- Rutas montadas: `/api/auth`, `/api/portafolios`, `/api/activos`, `/api/plantillas`, `/api/dashboard`, `/api/noticias`, `/api/mercado`; `GET /` informativo; `GET /api/health`.
 - 404 JSON y middleware de error global.
 - `app.listen` solo si `NODE_ENV !== 'test' && !process.env.VERCEL`.
 - `module.exports = app` (detectado por Vercel como Express).
@@ -283,8 +363,10 @@ Los totales y el porcentaje se calculan en JS; se filtran posiciones con `cantid
 - `scripts/setup_db.js` (`npm run db:setup`): ejecuta migraciones y luego seed **idempotente**:
   - Usuario demo (`demo@finanzas.local`, nombre `Inversor`, rol `inversor`).
   - Activos: `AAPL`, `MSFT`, `SPY`, `ALICORC1` (todos USD).
-  - Portafolio “Mi portafolio global”.
-  - 4 compras y 12 precios de ejemplo.
+  - 12 precios de ejemplo. Ya no crea portafolios ni transacciones por defecto.
+- `scripts/seed_noticias.js` (`npm run db:seed:noticias`): ejecuta migraciones e inserta 9 noticias de ejemplo (SCOTIAC1, INVCENC1, INRETCI, BAP, AAPL, MSFT, ALICORC1 y dos de economía) evitando duplicados por título.
+- `scripts/seed_mercado.js` (`npm run db:seed:mercado`): ejecuta migraciones e inserta 22 símbolos de watchlist (12 NYSE + 10 BVL) con `ON CONFLICT DO NOTHING`.
+- `scripts/backfill_efectivo.js` (`npm run db:backfill:efectivo`): inserta depósito inicial en portafolios sin movimientos de efectivo (idempotente).
 - La contraseña del usuario demo está en `docs/USUARIOS_CREDENCIALES.md` (no versionado).
 
 ### 9.6 Pool de conexiones
@@ -333,12 +415,24 @@ erDiagram
     uuid portafolio_id FK
     uuid activo_id FK
     text tipo
+    text dividendo_tipo
     date fecha
     numeric cantidad
     numeric precio_unitario
     numeric comision
     char moneda
     numeric tipo_cambio
+    numeric monto
+    text notas
+    timestamptz created_at
+  }
+  MOVIMIENTOS_EFECTIVO {
+    uuid id PK
+    uuid portafolio_id FK
+    text tipo
+    char moneda
+    numeric monto
+    date fecha
     text notas
     timestamptz created_at
   }
@@ -348,18 +442,65 @@ erDiagram
     numeric precio_cierre
     char moneda
   }
+  NOTICIAS {
+    uuid id PK
+    text titulo
+    text resumen
+    text fuente
+    text url
+    date fecha_publicacion
+    text categoria
+    text simbolo
+    timestamptz created_at
+  }
+  MERCADO_SIMBOLOS {
+    uuid id PK
+    text mercado
+    text simbolo
+    text nombre
+    char moneda
+    int orden
+    timestamptz created_at
+  }
+  BROKERS {
+    uuid id PK
+    text nombre UK
+    timestamptz created_at
+  }
+  PLANTILLAS {
+    uuid id PK
+    uuid broker_id FK
+    text nombre
+    int version
+    date vigente_desde
+    numeric comision_compra_pct
+    numeric comision_venta_pct
+    numeric costo_deposito
+    numeric costo_retiro
+    char moneda
+    timestamptz created_at
+  }
+  BROKERS ||--o{ PLANTILLAS : versiona
+  BROKERS ||--o{ PORTAFOLIOS : usa
+  PLANTILLAS ||--o{ TRANSACCIONES : aplica
+  PLANTILLAS ||--o{ MOVIMIENTOS_EFECTIVO : aplica
 ```
 
 ### Columnas y restricciones
 - **usuarios**: `id uuid PK DEFAULT gen_random_uuid()`, `email text UNIQUE`, `rol CHECK ('admin','inversor')`, `activo bool DEFAULT true`.
 - **portafolios**: `usuario_id FK → usuarios ON DELETE CASCADE`, `moneda_base char(3) DEFAULT 'USD'`.
 - **activos**: `simbolo UNIQUE`, `tipo CHECK (accion|etf|bono|cripto|fondo)`, `mercado CHECK (local|extranjero)`.
-- **transacciones**: `portafolio_id FK → portafolios ON DELETE CASCADE`, `activo_id FK → activos`, `tipo CHECK (compra|venta|dividendo)`, `cantidad/precio_unitario numeric(18,6)`, `comision numeric(18,4)`, `tipo_cambio numeric(18,6) DEFAULT 1`.
+- **transacciones**: `portafolio_id FK → portafolios ON DELETE CASCADE`, `activo_id FK → activos`, `tipo CHECK (compra|venta|dividendo)`, `cantidad/precio_unitario numeric(18,6)`, `comision numeric(18,4)`, `tipo_cambio numeric(18,6) DEFAULT 1`; migración `003` agrega `dividendo_tipo CHECK (acciones|efectivo)` y `monto numeric(18,4) DEFAULT 0` (dividendo en efectivo).
+- **movimientos_efectivo** (migración `003_movimientos.sql`): `portafolio_id FK ON DELETE CASCADE`, `tipo CHECK (deposito|retiro)`, `moneda CHECK (PEN|USD)`, `monto numeric(18,4) CHECK (> 0)`, `fecha`, `notas`. Migración `005` agrega `costo numeric(18,4) DEFAULT 0 CHECK (>= 0)` y `plantilla_id`.
+- **brokers** (migración `005_plantillas.sql`): `nombre UNIQUE`.
+- **plantillas** (migración `005_plantillas.sql`): `broker_id FK ON DELETE CASCADE`, `version`, `vigente_desde`, `comision_compra_pct`/`comision_venta_pct` (`>= 0`), `costo_deposito`/`costo_retiro` (`>= 0`), `moneda CHECK (PEN|USD)`, `UNIQUE (broker_id, version)`, `UNIQUE (broker_id, vigente_desde)`. `portafolios.broker_id` FK `ON DELETE SET NULL`; `transacciones.plantilla_id` y `movimientos_efectivo.plantilla_id` FK `ON DELETE SET NULL`.
 - **precios**: `PK (activo_id, fecha)`, `activo_id FK ON DELETE CASCADE`, `precio_cierre numeric(18,6)`.
+- **noticias** (migración `002_noticias.sql`): catálogo global; `categoria CHECK (Empresas|Economía|Mercados|Política|Tecnología)`, `simbolo text` opcional (ticker mostrado en el badge y usado por el filtro “Mis activos”), `fecha_publicacion date DEFAULT CURRENT_DATE`.
+- **mercado_simbolos** (migración `004_mercado_simbolos.sql`): watchlist global; `mercado CHECK (nyse|bvl)`, `UNIQUE (mercado, simbolo)`, `orden int DEFAULT 100`.
 - **schema_migrations**: `version text PK`, `applied_at timestamptz`.
 
 ### Índices
-`idx_portafolios_usuario`, `idx_transacciones_portafolio`, `idx_transacciones_portafolio_fecha`, `idx_transacciones_activo`, `idx_precios_activo_fecha`.
+`idx_portafolios_usuario`, `idx_transacciones_portafolio`, `idx_transacciones_portafolio_fecha`, `idx_transacciones_activo`, `idx_precios_activo_fecha`, `idx_noticias_fecha`, `idx_noticias_categoria`, `idx_noticias_simbolo`, `idx_mercado_simbolos_mercado`, `idx_efectivo_portafolio_fecha`, `idx_plantillas_broker_vigencia`.
 
 ---
 
@@ -374,8 +515,21 @@ erDiagram
 | POST | `/api/auth/refresh` | No | `{ refreshToken }` | `{ user, accessToken, refreshToken }` | 200 / 400 / 401 |
 | GET | `/api/auth/me` | Bearer | — | `{ user }` | 200 / 401 / 404 |
 | GET | `/api/portafolios` | Bearer | — | `{ portafolios: [...] }` | 200 / 401 |
-| POST | `/api/portafolios` | Bearer | `{ nombre, descripcion?, moneda_base? }` | `{ portafolio }` | 201 / 400 |
-| GET | `/api/dashboard` | Bearer | — | `{ kpis, distribucion }` | 200 / 401 |
+| POST | `/api/portafolios` | Bearer | `{ nombre, descripcion?, moneda_base?, broker_id? }` | `{ portafolio }` | 201 / 400 |
+| PATCH | `/api/portafolios/:id` | Bearer | `{ nombre?, descripcion?, broker_id? }` | `{ portafolio }` | 200 / 400 / 401 / 404 |
+| DELETE | `/api/portafolios/:id` | Bearer | — | — (204) | 204 / 401 / 404 |
+| GET | `/api/portafolios/:id` | Bearer | — | `{ portafolio, broker, plantillas, saldos, posiciones, movimientos, dividendos, totales }` | 200 / 401 / 404 |
+| POST | `/api/portafolios/:id/transacciones` | Bearer | `{ activo_id, tipo, fecha, cantidad, precio_unitario, usarEfectivo?, montoFondo? }` | `{ transaccion, saldos }` | 201 / 400 / 401 / 404 |
+| POST | `/api/portafolios/:id/efectivo` | Bearer | `{ tipo, fecha, moneda, monto }` | `{ movimiento, saldos }` | 201 / 400 / 401 / 404 |
+| POST | `/api/portafolios/:id/dividendos` | Bearer | `{ activo_id, dividendo_tipo, fecha, cantidad?, monto?, moneda?, notas? }` | `{ dividendo, saldos }` | 201 / 400 / 401 / 404 |
+| GET | `/api/activos` | Bearer | — | `{ activos: [...] }` | 200 / 401 |
+| POST | `/api/activos` | Bearer | `{ simbolo, nombre, tipo, mercado, bolsa?, moneda? }` | `{ activo }` | 201 / 400 / 409 |
+| GET | `/api/plantillas` | Bearer | — | `{ brokers: [{ id, nombre, plantillas: [...] }] }` | 200 / 401 |
+| POST | `/api/plantillas` | Bearer | `{ broker_id? \| broker_nombre?, nombre?, vigente_desde, comision_compra_pct, comision_venta_pct, costo_deposito, costo_retiro, moneda }` | `{ plantilla, broker }` | 201 / 400 / 409 |
+| GET | `/api/dashboard` | Bearer | Query: `periodo?`, `moneda?` | `{ kpis, por_moneda, por_broker, distribucion, historial, resumen_periodo, periodo, moneda }` | 200 / 401 |
+| GET | `/api/noticias` | Bearer | Query: `q?`, `categoria?`, `misActivos?`, `limit?`, `offset?` | `{ noticias, categorias, total }` | 200 / 401 |
+| GET | `/api/mercado` | Bearer | Query: `mercado=nyse\|bvl` | `{ mercado, fuente, actualizado_en, stale, simbolos }` | 200 / 400 / 401 / 502 |
+| POST | `/api/mercado/simbolos` | Bearer | `{ mercado, simbolo }` | `{ simbolo }` | 201 / 400 / 401 / 409 |
 
 ---
 
@@ -394,11 +548,13 @@ erDiagram
 | `REFRESH_TOKEN_TTL` | `30d` | `30d` |
 | `CORS_ORIGINS` | `http://localhost:5180,http://127.0.0.1:5180` | `https://devfinanzas.vercel.app` |
 | `ALLOW_VERCEL_PREVIEWS` | `false` | `true` |
+| `MARKET_CACHE_TTL_SECONDS` | `300` (opcional) | `300` |
 
 ### Frontend (`client/.env`)
 | Variable | Dev local | Producción (Vercel) |
 |---|---|---|
 | `VITE_API_URL` | `http://localhost:5001/api` | `https://devfinanzas-api.vercel.app/api` |
+| `VITE_MARKET_REFRESH_MS` | `300000` (opcional) | `300000` |
 
 > `VITE_*` se embebe en build: cambiarla exige redeploy del front.
 > Los `.env` están en `.gitignore`; en producción las variables se definen en Vercel.
@@ -439,7 +595,7 @@ npm run dev        # http://localhost:5180
 ```powershell
 node D:\opencode\dev\dev_finanzas\server\scripts\smoke.mjs
 ```
-Verifica: `health`, `login`, `dashboard`, `portafolios`, `me`.
+Verifica: `health`, `login`, `dashboard`, `portafolios`, `detalle portafolio`, `activos`, `plantillas`, `noticias`, `noticias?misActivos=true`, `mercado?mercado=nyse`, `mercado?mercado=bvl`, `me`.
 
 ---
 
@@ -472,7 +628,7 @@ Verifica: `health`, `login`, `dashboard`, `portafolios`, `me`.
 
 ## 16. Limitaciones conocidas y deuda técnica
 
-1. **Transacciones/activos/precios sin CRUD** (solo modelo + seed); vista Movimientos es placeholder.
+1. **Precios sin CRUD/API** (solo modelo + seed). Sin edición/eliminación de movimientos ni de plantillas (las plantillas son inmutables; los cambios se hacen creando una nueva versión). Intercambio de activos queda como opción futura deshabilitada.
 2. **Importación CSV** no implementada (fase 2).
 3. **FX multi-moneda** no aplicado (todo USD; `tipo_cambio` sin uso).
 4. **Sesión en `localStorage`** (riesgo XSS); sin rotación/revocación de refresh; hardening con cookie `httpOnly` pendiente.
@@ -482,7 +638,9 @@ Verifica: `health`, `login`, `dashboard`, `portafolios`, `me`.
 8. **Sin RLS**; aislamiento por `usuario_id` en API.
 9. **`render.yaml`** permanece en el repo (ya no se usa; puede eliminarse).
 10. **Contraseña de BD** recomendada a rotar por exposición durante la configuración.
-11. Sin paginación en listados (MVP).
+11. Paginación básica (`limit`/`offset`) solo en noticias; el resto de listados sin paginar (MVP). Noticias sin CRUD/admin ni carga automática desde fuentes externas.
+12. **Cotizaciones de Mercado** dependen de endpoints públicos no oficiales (Yahoo Finance y TradingView scanner): pueden cambiar o limitar tráfico; hay caché de 5 min y datos con retraso de mercado (no streaming tick a tick). Yahoo Finance no actualiza la BVL (último dato 2019), por eso BVL usa TradingView. El horario de mercado (09:00–16:00 lun–vie hora Perú) no contempla feriados.
+13. **Dashboard TWR**: se aproxima con los precios de cierre disponibles en `precios` y flujos externos de caja; no aplica conversión FX (métricas separadas por PEN/USD) ni calcula ganancias realizadas por ventas.
 
 ---
 

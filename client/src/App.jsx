@@ -6,10 +6,12 @@ import RegistroView from './views/RegistroView.jsx';
 
 const DashboardView = lazy(() => import('./views/DashboardView.jsx'));
 const PortafoliosView = lazy(() => import('./views/PortafoliosView.jsx'));
-const TransaccionesView = lazy(() => import('./views/TransaccionesView.jsx'));
+const NoticiasView = lazy(() => import('./views/NoticiasView.jsx'));
+const MercadoView = lazy(() => import('./views/MercadoView.jsx'));
+const PlantillasView = lazy(() => import('./views/PlantillasView.jsx'));
 const PerfilView = lazy(() => import('./views/PerfilView.jsx'));
 
-const PROTECTED = ['dashboard', 'portafolios', 'transacciones', 'perfil'];
+const PROTECTED = ['dashboard', 'portafolios', 'noticias', 'mercado', 'plantillas', 'perfil'];
 
 function useHashRoute() {
   const read = () => window.location.hash.replace(/^#\/?/, '') || 'dashboard';
@@ -26,7 +28,9 @@ function useHashRoute() {
 
 export default function App() {
   const { user, loading } = useAuth();
-  const route = useHashRoute();
+  const fullRoute = useHashRoute();
+  const route = fullRoute.split('/')[0] || 'dashboard';
+  const param = fullRoute.includes('/') ? fullRoute.slice(fullRoute.indexOf('/') + 1) : '';
 
   useEffect(() => {
     if (loading) return;
@@ -49,10 +53,16 @@ export default function App() {
   let content;
   switch (route) {
     case 'portafolios':
-      content = <PortafoliosView />;
+      content = <PortafoliosView portfolioId={param} />;
       break;
-    case 'transacciones':
-      content = <TransaccionesView />;
+    case 'noticias':
+      content = <NoticiasView />;
+      break;
+    case 'mercado':
+      content = <MercadoView />;
+      break;
+    case 'plantillas':
+      content = <PlantillasView />;
       break;
     case 'perfil':
       content = <PerfilView />;

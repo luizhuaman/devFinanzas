@@ -112,7 +112,7 @@ flowchart TB
 | **API** | Autenticación, lógica de negocio, consultas SQL, health check, CORS. | Express 4, `pg`, `jsonwebtoken`, `bcryptjs`, `cors`, `dotenv`. |
 | **API runtime** | Ejecutar Express como función serverless (una sola Function). | Vercel Function (Node) con Fluid compute. |
 | **DB pooler** | Multiplexar conexiones para clientes serverless. | Supabase Transaction pooler `:6543` (SSL). |
-| **PostgreSQL** | Persistencia relacional (6 tablas). | Supabase Postgres. |
+| **PostgreSQL** | Persistencia relacional (11 tablas). | Supabase Postgres. |
 | **GitHub** | Fuente de verdad y disparador de deploys. | Repo `luizhuaman/devFinanzas`. |
 | **Local** | Desarrollo y pruebas; clúster PG dedicado. | Vite `:5180`, Express `:5001`, PG `:5434`. |
 
@@ -132,7 +132,7 @@ flowchart LR
     authCtx["context/AuthContext.jsx"]
     themeCtx["context/ThemeContext.jsx"]
     api["services/api.js<br/>fetch + tokens + auto-refresh"]
-    views["views/*<br/>Login · Registro · Dashboard<br/>Portafolios · Transacciones · Perfil"]
+    views["views/*<br/>Login · Registro · Dashboard<br/>Portafolios (carrusel + detalle) · Noticias · Mercado · Plantillas · Perfil<br/>modales portfolio/*"]
     css["index.css<br/>variables claro/oscuro · responsive"]
   end
 
@@ -158,7 +158,7 @@ flowchart LR
 | `AuthContext.jsx` | Estado `user`/`loading`, `login`, `register`, `logout`, `reload`; carga de sesión vía `authApi.me()`. |
 | `ThemeContext.jsx` | Tema `light`/`dark`, persiste `df_theme`, aplica `data-theme` en `<html>`. |
 | `services/api.js` | `API_URL`, gestión de tokens (`df_access`, `df_refresh`), `request()` con reintento por refresh ante 401, `refresh()`, APIs por dominio. |
-| `views/*` | Login, Registro, Dashboard (KPIs + Recharts), Portafolios (lista/crear), Transacciones (placeholder), Perfil. |
+| `views/*` | Login, Registro, Dashboard (rendimiento por moneda/broker, evolución con Recharts, TWR + modal), Portafolios (carrusel + detalle con editar/eliminar y selector PEN/USD), PortafolioDetalle (broker/plantillas, posiciones/movimientos/dividendos + modales), Noticias, Mercado (NYSE/BVL, horario 09–16 hora Perú, refresh 5 min solo abierto), Plantillas (brokers y versiones por vigencia), Perfil. |
 | `index.css` | Sistema de diseño con variables CSS, temas claro/oscuro, breakpoint `768px`, mobile-first. |
 
 ### 4.2 Backend (`server/`)
@@ -170,26 +170,54 @@ flowchart LR
     auth["routes/auth.routes.js<br/>register · login · refresh · me"]
     pf["routes/portafolios.routes.js<br/>GET · POST"]
     dash["routes/dashboard.routes.js<br/>GET (CTE valuación)"]
+    news["routes/noticias.routes.js<br/>GET (filtros q · categoría · misActivos)"]
+    market["routes/mercado.routes.js<br/>GET cotizaciones · POST símbolo"]
+    marketSvc["services/mercado.service.js<br/>Yahoo Finance (NYSE) · TradingView (BVL) · caché"]
+    activos["routes/activos.routes.js<br/>GET · POST activos"]
+    plant["routes/plantillas.routes.js<br/>GET · POST plantillas versionadas"]
+    plantSvc["services/plantillas.service.js<br/>resolverPlantilla(broker, fecha)"]
     mw["middleware/auth.js<br/>Bearer JWT → req.user"]
     db["config/db.js<br/>pg Pool (SSL, PG_POOL_MAX)"]
     mig["db/migrate.js<br/>runner SQL + schema_migrations"]
     seed["scripts/setup_db.js<br/>migrate + seed"]
-    sql["migrations/001_init.sql"]
+    seedNews["scripts/seed_noticias.js<br/>migrate + seed noticias"]
+    seedMarket["scripts/seed_mercado.js<br/>migrate + seed watchlist"]
+    sql["migrations/*.sql<br/>001 · 002 · 004"]
   end
 
   srv --> auth
   srv --> pf
   srv --> dash
+  srv --> news
+  srv --> market
+  srv --> activos
+  srv --> plant
   auth --> mw
   auth --> db
   pf --> mw
   pf --> db
   dash --> mw
   dash --> db
+  news --> mw
+  news --> db
+  market --> mw
+  market --> db
+  market --> marketSvc
+  activos --> mw
+  activos --> db
+  plant --> mw
+  plant --> db
+  plant --> plantSvc
+  pf --> plantSvc
+  pf --> withTx["withTransaction (pg client)"]
   mig --> db
   mig --> sql
   seed --> mig
   seed --> db
+  seedNews --> mig
+  seedNews --> db
+  seedMarket --> mig
+  seedMarket --> db
 ```
 
 | Componente | Responsabilidad |
@@ -198,11 +226,26 @@ flowchart LR
 | `routes/auth.routes.js` | Registro/login/refresh/me; bcrypt, emisión y verificación de JWT. |
 | `routes/portafolios.routes.js` | Listado (con conteo de transacciones) y creación, scoped por usuario. |
 | `routes/dashboard.routes.js` | KPIs y distribución por activo mediante CTE SQL + agregación JS. |
+| `routes/noticias.routes.js` | Listado global de noticias con filtros (`q`, `categoria`, `misActivos`) y paginación básica. |
+| `routes/mercado.routes.js` | Cotizaciones por mercado (watchlist) y alta de símbolos validada contra el proveedor. |
+| `services/mercado.service.js` | Integración con Yahoo Finance (NYSE/NASDAQ) y TradingView scanner (BVL); mapeo, caché TTL 300 s y fallback a caché stale. |
+| `routes/activos.routes.js` | Catálogo de activos: listado y alta validada (usado por los modales de movimientos). |
+| `routes/plantillas.routes.js` | Brokers y versiones de plantillas (comisiones `%` compra/venta, costos fijos depósito/retiro, vigencia) con estados vigente/programada/histórica. |
+| `services/plantillas.service.js` | Resuelve la plantilla del broker vigente a una fecha y mapea sus campos numéricos/fechas. |
+| `routes/portafolios.routes.js` | Listar/crear/editar/eliminar portafolio (nombre, descripción, broker); detalle (broker, plantillas, saldos, `totales_por_moneda`, posiciones, movimientos, dividendos); altas transaccionales calculando comisiones/costos con la plantilla vigente. |
+| `routes/dashboard.routes.js` | Agregados por moneda y broker, historial de valor y TWR por periodo/moneda usando precios de cierre y flujos de caja. |
 | `middleware/auth.js` | Verifica `Bearer` con `JWT_SECRET` y adjunta `req.user`. |
 | `config/db.js` | Pool `pg` compartido; SSL según `DATABASE_SSL`; `max` según `PG_POOL_MAX`. |
 | `db/migrate.js` | Aplica migraciones pendientes en transacciones y registra en `schema_migrations`. |
 | `scripts/setup_db.js` | Migraciones + seed idempotente (usuario demo, activos, portafolio, transacciones, precios). |
-| `migrations/001_init.sql` | DDL de las 5 tablas de dominio + índices. |
+| `scripts/seed_noticias.js` | Migraciones + seed idempotente de noticias de ejemplo. |
+| `scripts/seed_mercado.js` | Migraciones + seed idempotente de watchlist (12 NYSE + 10 BVL). |
+| `scripts/backfill_efectivo.js` | Depósito inicial idempotente en portafolios sin movimientos de efectivo. |
+| `migrations/001_init.sql` | DDL de las 5 tablas base + índices. |
+| `migrations/002_noticias.sql` | DDL de `noticias` + índices (`fecha`, `categoria`, `simbolo`). |
+| `migrations/003_movimientos.sql` | DDL de `movimientos_efectivo` + columnas `dividendo_tipo`/`monto` en `transacciones`. |
+| `migrations/004_mercado_simbolos.sql` | DDL de `mercado_simbolos` + índice `(mercado, orden)`. |
+| `migrations/005_plantillas.sql` | DDL de `brokers`, `plantillas` (versionadas + vigencia); `portafolios.broker_id`, `plantilla_id` y `costo` en movimientos. |
 
 ---
 
@@ -229,11 +272,32 @@ erDiagram
   PORTAFOLIOS {
     uuid id PK
     uuid usuario_id FK
+    uuid broker_id FK "nullable"
     text nombre
     text descripcion
     char moneda_base "USD"
     timestamptz created_at
   }
+  BROKERS {
+    uuid id PK
+    text nombre UK
+    timestamptz created_at
+  }
+  PLANTILLAS {
+    uuid id PK
+    uuid broker_id FK
+    text nombre
+    int version
+    date vigente_desde
+    numeric comision_compra_pct "8,4"
+    numeric comision_venta_pct "8,4"
+    numeric costo_deposito "18,4"
+    numeric costo_retiro "18,4"
+    char moneda "PEN|USD"
+    timestamptz created_at
+  }
+  BROKERS ||--o{ PLANTILLAS : "versiona (1:N)"
+  BROKERS ||--o{ PORTAFOLIOS : "asociado (1:N)"
   ACTIVOS {
     uuid id PK
     text simbolo UK
@@ -249,12 +313,27 @@ erDiagram
     uuid portafolio_id FK
     uuid activo_id FK
     text tipo "compra|venta|dividendo"
+    text dividendo_tipo "acciones|efectivo"
+    uuid plantilla_id FK "nullable"
     date fecha
     numeric cantidad "18,6"
     numeric precio_unitario "18,6"
     numeric comision "18,4"
     char moneda "USD"
     numeric tipo_cambio "18,6"
+    numeric monto "18,4"
+    text notas
+    timestamptz created_at
+  }
+  MOVIMIENTOS_EFECTIVO {
+    uuid id PK
+    uuid portafolio_id FK
+    uuid plantilla_id FK "nullable"
+    text tipo "deposito|retiro"
+    char moneda "PEN|USD"
+    numeric monto "18,4"
+    numeric costo "18,4"
+    date fecha
     text notas
     timestamptz created_at
   }
@@ -264,6 +343,26 @@ erDiagram
     numeric precio_cierre "18,6"
     char moneda "USD"
   }
+  NOTICIAS {
+    uuid id PK
+    text titulo
+    text resumen
+    text fuente
+    text url
+    date fecha_publicacion
+    text categoria "Empresas|Economía|Mercados|Política|Tecnología"
+    text simbolo "opcional (ticker)"
+    timestamptz created_at
+  }
+  MERCADO_SIMBOLOS {
+    uuid id PK
+    text mercado "nyse|bvl"
+    text simbolo
+    text nombre
+    char moneda "USD|PEN"
+    int orden
+    timestamptz created_at
+  }
 ```
 
 ### 5.2 Integridad y restricciones
@@ -271,7 +370,13 @@ erDiagram
 - `portafolios.usuario_id` FK `ON DELETE CASCADE`.
 - `transacciones.portafolio_id` FK `ON DELETE CASCADE`; `activo_id` FK.
 - `precios` PK compuesta `(activo_id, fecha)`; `activo_id` FK `ON DELETE CASCADE`.
-- `CHECK` en `activos.tipo`, `activos.mercado`, `transacciones.tipo`.
+- `CHECK` en `activos.tipo`, `activos.mercado`, `transacciones.tipo`, `noticias.categoria`.
+- `noticias` es un catálogo global (sin `usuario_id`); `simbolo` es texto libre (no FK) para permitir tickers sin activo registrado.
+- `mercado_simbolos`: watchlist global con `UNIQUE (mercado, simbolo)` y `CHECK` en `mercado`.
+- `movimientos_efectivo`: `portafolio_id` FK `ON DELETE CASCADE`, `tipo CHECK (deposito|retiro)`, `moneda CHECK (PEN|USD)`, `monto CHECK (> 0)`.
+- `transacciones.dividendo_tipo CHECK (acciones|efectivo)` y `transacciones.monto CHECK (>= 0)` (migración 003).
+- `plantillas`: `UNIQUE (broker_id, version)`, `UNIQUE (broker_id, vigente_desde)`, porcentajes y costos `>= 0`, `moneda CHECK (PEN|USD)`; plantillas inmutables (se versionan).
+- `portafolios.broker_id`, `transacciones.plantilla_id` y `movimientos_efectivo.plantilla_id` FK `ON DELETE SET NULL`; `movimientos_efectivo.costo CHECK (>= 0)` (migración 005).
 - Dinero y cantidades en `NUMERIC` (no flotantes).
 - IDs `uuid` con `gen_random_uuid()`.
 
@@ -283,11 +388,17 @@ erDiagram
 | `idx_transacciones_portafolio_fecha` | `transacciones(portafolio_id, fecha)` | Series temporales (fase 2) |
 | `idx_transacciones_activo` | `transacciones(activo_id)` | Join por activo |
 | `idx_precios_activo_fecha` | `precios(activo_id, fecha)` | Último precio (`DISTINCT ON`) |
+| `idx_noticias_fecha` | `noticias(fecha_publicacion DESC)` | Orden del listado |
+| `idx_noticias_categoria` | `noticias(categoria)` | Filtro por categoría |
+| `idx_noticias_simbolo` | `noticias(simbolo)` | Filtro “Mis activos” |
+| `idx_mercado_simbolos_mercado` | `mercado_simbolos(mercado, orden)` | Watchlist por mercado |
+| `idx_efectivo_portafolio_fecha` | `movimientos_efectivo(portafolio_id, fecha)` | Movimientos y saldo de efectivo |
+| `idx_plantillas_broker_vigencia` | `plantillas(broker_id, vigente_desde DESC)` | Resolver versión vigente por fecha |
 
 ### 5.4 Migraciones
 - Runner propio (`db/migrate.js`): tabla `schema_migrations(version, applied_at)`.
 - Cada archivo `migrations/NNN_*.sql` se aplica **una vez**, dentro de una transacción (`BEGIN`…`COMMIT`); ante error hace `ROLLBACK`.
-- **Idempotencia** del seed: evita duplicar usuario/portafolio/transacciones y hace `UPSERT` de precios.
+- **Idempotencia** del seed: evita duplicar usuario/activos y hace `UPSERT` de precios (ya no crea portafolio ni transacciones demo); el seed de noticias omite títulos ya existentes; el de mercado usa `ON CONFLICT (mercado, simbolo) DO NOTHING`; el backfill de efectivo solo actúa en portafolios sin movimientos de efectivo.
 - Producción: se ejecutó `npm run db:setup` desde local apuntando al pooler de Supabase con `DATABASE_SSL=true`.
 
 ### 5.5 Flujo de valuación
@@ -302,9 +413,13 @@ flowchart LR
   out --> kpi["KPIs:<br/>valor actual · costo · P&L · rentabilidad %"]
 ```
 
-- `cantidad = Σ compras − Σ ventas`; `costo = Σ(compra: cant×precio + comisión) − Σ(venta: cant×precio − comisión)`.
+- `cantidad = Σ compras − Σ ventas + Σ dividendos en acciones`; `costo = Σ(compra: cant×precio + comisión) − Σ(venta: cant×precio − comisión)`.
 - `valor_actual = cantidad × último_precio`; `P&L = valor_actual − costo`; `rentabilidad = P&L / costo × 100`.
-- Se descartan posiciones con `cantidad ≤ 0`. Los dividendos no afectan cantidad.
+- Se descartan posiciones con `cantidad ≤ 0`. Los dividendos en acciones liberadas aumentan cantidad con costo 0; los dividendos en efectivo no alteran cantidad.
+- **Efectivo por moneda (portafolio):** `saldo = Σ depósitos(monto − costo) − Σ retiros(monto + costo) − Σ compras(cant×precio + comisión) + Σ ventas(cant×precio − comisión) + Σ dividendos efectivo(monto)`. Las compras validan saldo suficiente (o crean un depósito con “Nuevo fondo” en la misma transacción SQL).
+- **Plantilla del broker:** cada portafolio referencia un `broker_id`; para un movimiento de fecha `F` se usa la plantilla con `vigente_desde <= F` más reciente. La comisión (`%` compra/venta) y los costos fijos de depósito/retiro se calculan en el backend dentro de la transacción SQL y se guardan como snapshot (`plantilla_id`, `comision`/`costo`). Crear una nueva versión con fecha futura aplica automáticamente desde esa fecha sin alterar movimientos pasados.
+- **Rendimiento (dashboard):** agrega posiciones y efectivo por moneda y broker; construye una serie histórica de valor con los precios de cierre disponibles y los flujos de caja, y calcula TWR encadenando retornos diarios `(V_t − flujo_t) / V_{t−1} − 1`. No hay conversión FX: PEN y USD se reportan por separado.
+- **Horario de mercado:** `America/Lima`, lunes a viernes 09:00–16:00; fuera de ese rango el front pausa el polling (caché backend 300 s) y muestra badge “Mercado cerrado”.
 
 ---
 
@@ -490,13 +605,15 @@ flowchart LR
 ### 10.1 Frontend
 - **Code splitting:** vistas protegidas con `React.lazy` + `Suspense`.
 - Bundle principal ≈ **74 KB gzip**; chunk de `DashboardView` (Recharts) ≈ **107 KB gzip** cargado solo al entrar al dashboard.
-- CSS ≈ **2 KB gzip**; vistas secundarias < 2 KB c/u.
+- CSS ≈ **3 KB gzip**; vistas secundarias < 2 KB c/u.
 - Assets estáticos servidos por CDN de Vercel.
 
 ### 10.2 Backend y datos
 - Agregación realizada en SQL (CTE) → payload pequeño al front.
 - Índices en FKs y `(portafolio_id, fecha)`, `(activo_id, fecha)`.
 - Pool `pg` acotado (`PG_POOL_MAX=3`) + pooler de Supabase.
+- Cotizaciones de mercado con **caché en memoria TTL 300 s** (`MARKET_CACHE_TTL_SECONDS`) y auto-refresh del front cada 5 min; limita llamadas a Yahoo Finance/TradingView y tolera fallos devolviendo caché stale.
+- Cotizaciones de mercado con **caché en memoria TTL 300 s** (`MARKET_CACHE_TTL_SECONDS`) y auto-refresh del front cada 5 min; limita llamadas a Yahoo Finance/TradingView y tolera fallos devolviendo caché stale.
 - Endpoint `/api/health` para probes.
 
 ### 10.3 Límites actuales y palancas de escala

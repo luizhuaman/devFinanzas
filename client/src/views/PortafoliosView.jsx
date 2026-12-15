@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { portafoliosApi } from '../services/api';
+import PortafoliosCarousel from '../components/PortafoliosCarousel.jsx';
+import PortafolioDetalleView from './PortafolioDetalleView.jsx';
 
-export default function PortafoliosView() {
+export default function PortafoliosView({ portfolioId }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [nombre, setNombre] = useState('');
-  const [busy, setBusy] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -19,69 +19,53 @@ export default function PortafoliosView() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
-  async function onCreate(event) {
-    event.preventDefault();
-    if (!nombre.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      await portafoliosApi.create({ nombre: nombre.trim() });
-      setNombre('');
-      await load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+  const selectedId = portfolioId || items[0]?.id || '';
+
+  function select(id) {
+    window.location.hash = `#/portafolios/${id}`;
+  }
+
+  function onCreated(id) {
+    load();
+    select(id);
   }
 
   return (
     <div className="stack">
-      <h1>Portafolios</h1>
-
-      <section className="card">
-        <h2>Nuevo portafolio</h2>
-        <form className="form-row" onSubmit={onCreate}>
-          <input
-            value={nombre}
-            onChange={(event) => setNombre(event.target.value)}
-            placeholder="Ej. Acciones locales"
-            required
-          />
-          <button className="btn primary" disabled={busy}>
-            {busy ? 'Creando…' : 'Crear portafolio'}
-          </button>
-        </form>
-      </section>
-
-      {error && <div className="card error">{error}</div>}
-
-      <section className="card">
-        <h2>Tus portafolios</h2>
-        {loading ? (
-          <p className="muted">Cargando…</p>
-        ) : items.length === 0 ? (
-          <p className="muted">Aun no tienes portafolios.</p>
-        ) : (
-          <div className="pf-list">
-            {items.map((item) => (
-              <div className="pf-item" key={item.id}>
-                <h3>{item.nombre}</h3>
-                <p className="muted">{item.descripcion || 'Sin descripcion'}</p>
-                <small className="muted">
-                  {item.moneda_base} · {item.transacciones} movimientos
-                </small>
-              </div>
-            ))}
+      {loading && items.length === 0 ? (
+        <>
+          <h1>Portafolios</h1>
+          <div className="card">
+            <p className="muted">Cargando portafolios…</p>
           </div>
-        )}
-      </section>
+        </>
+      ) : (
+        <>
+          <PortafoliosCarousel
+            items={items}
+            activeId={selectedId}
+            onSelect={select}
+            onCreated={onCreated}
+          />
+          {error && <div className="card error">{error}</div>}
+          {items.length === 0 ? (
+            <div className="card">
+              <h2>Sin portafolios</h2>
+              <p className="muted">
+                Usa el boton + para crear tu primer portafolio y asociarlo a un broker.
+              </p>
+            </div>
+          ) : selectedId ? (
+            <PortafolioDetalleView id={selectedId} onChanged={load} />
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

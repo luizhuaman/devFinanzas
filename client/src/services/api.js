@@ -85,10 +85,51 @@ export const authApi = {
 };
 
 export const dashboardApi = {
-  summary: () => request('/dashboard'),
+  summary: ({ periodo, moneda } = {}) => {
+    const params = new URLSearchParams();
+    if (periodo) params.set('periodo', periodo);
+    if (moneda) params.set('moneda', moneda);
+    const qs = params.toString();
+    return request(`/dashboard${qs ? `?${qs}` : ''}`);
+  },
 };
 
 export const portafoliosApi = {
   list: () => request('/portafolios'),
   create: (payload) => request('/portafolios', { method: 'POST', body: payload }),
+  update: (id, payload) => request(`/portafolios/${id}`, { method: 'PATCH', body: payload }),
+  remove: (id) => request(`/portafolios/${id}`, { method: 'DELETE' }),
+  detail: (id) => request(`/portafolios/${id}`),
+  addTransaccion: (id, payload) =>
+    request(`/portafolios/${id}/transacciones`, { method: 'POST', body: payload }),
+  addEfectivo: (id, payload) =>
+    request(`/portafolios/${id}/efectivo`, { method: 'POST', body: payload }),
+  addDividendo: (id, payload) =>
+    request(`/portafolios/${id}/dividendos`, { method: 'POST', body: payload }),
+};
+
+export const plantillasApi = {
+  list: () => request('/plantillas'),
+  create: (payload) => request('/plantillas', { method: 'POST', body: payload }),
+};
+
+export const activosApi = {
+  list: () => request('/activos'),
+  create: (payload) => request('/activos', { method: 'POST', body: payload }),
+};
+
+export const noticiasApi = {
+  list: ({ q, categoria, misActivos } = {}) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (categoria && categoria !== 'Todos') params.set('categoria', categoria);
+    if (misActivos) params.set('misActivos', 'true');
+    const qs = params.toString();
+    return request(`/noticias${qs ? `?${qs}` : ''}`);
+  },
+};
+
+export const mercadoApi = {
+  list: (mercado) => request(`/mercado?mercado=${encodeURIComponent(mercado)}`),
+  addSimbolo: (payload) => request('/mercado/simbolos', { method: 'POST', body: payload }),
 };
