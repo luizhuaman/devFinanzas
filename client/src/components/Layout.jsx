@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
+  BookOpen,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   FileText,
   LayoutDashboard,
   LogOut,
   Newspaper,
+  Sparkles,
   TrendingUp,
   User,
   Wallet,
@@ -14,10 +17,13 @@ import { useAuth } from '../context/AuthContext.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 
 const NAV = [
-  { key: 'dashboard', label: 'Inicio', icon: LayoutDashboard },
+  { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { key: 'portafolios', label: 'Portafolios', icon: Wallet },
   { key: 'noticias', label: 'Noticias', icon: Newspaper },
+  { key: 'calendar', label: 'Calendar', icon: CalendarDays },
   { key: 'mercado', label: 'Mercado', icon: TrendingUp },
+  { key: 'conocimiento', label: 'Conocimiento', icon: BookOpen },
+  { key: 'declarito-ia', label: 'Declarito IA', icon: Sparkles },
   { key: 'plantillas', label: 'Plantillas', icon: FileText },
   { key: 'perfil', label: 'Perfil', icon: User },
 ];
@@ -86,7 +92,9 @@ export default function Layout({ route, children }) {
           </div>
           <ThemeToggle />
         </header>
-        <main className="content">{children}</main>
+        <main className={`content ${route === 'mercado' ? 'content-wide' : ''}`.trim()}>
+          {children}
+        </main>
       </div>
 
       <nav className="bottom-nav">

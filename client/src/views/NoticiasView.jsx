@@ -2,12 +2,6 @@ import { useEffect, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { noticiasApi } from '../services/api';
 
-const TABS = [
-  { key: 'noticias', label: 'NOTICIAS', available: true },
-  { key: 'eventos', label: 'EVENTOS', available: false },
-  { key: 'ranking', label: 'RANKING', available: false },
-];
-
 const CATEGORIAS_DEFAULT = ['Empresas', 'Economía', 'Mercados', 'Política', 'Tecnología'];
 
 function formatDate(value) {
@@ -18,7 +12,6 @@ function formatDate(value) {
 }
 
 export default function NoticiasView() {
-  const [tab, setTab] = useState('noticias');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [categoria, setCategoria] = useState('Todos');
@@ -35,7 +28,6 @@ export default function NoticiasView() {
   }, [search]);
 
   useEffect(() => {
-    if (tab !== 'noticias') return undefined;
     let active = true;
     setLoading(true);
     setError('');
@@ -63,30 +55,16 @@ export default function NoticiasView() {
     return () => {
       active = false;
     };
-  }, [tab, query, categoria, misActivos]);
+  }, [query, categoria, misActivos]);
 
   return (
     <div className="stack news-view">
-      <div className="news-tabs" role="tablist" aria-label="Secciones de noticias">
-        {TABS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.key}
-            disabled={!item.available}
-            title={item.available ? item.label : 'Próximamente'}
-            className={`news-tab ${tab === item.key ? 'active' : ''}`}
-            onClick={() => {
-              if (item.available) setTab(item.key);
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div>
+        <h1>Noticias relevantes</h1>
+        <p className="muted">
+          Actualidad financiera de Yahoo Finance, CNBC, MarketWatch y otras fuentes.
+        </p>
       </div>
-
-      <h1>Noticias relevantes</h1>
 
       <div className="news-toolbar">
         <div className="news-search">

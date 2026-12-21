@@ -95,6 +95,36 @@ async function main() {
     );
   }
 
+  const valoracion = await fetch(`${base}/api/valoracion?mercado=nyse`, { headers: auth });
+  const valoracionJson = await valoracion.json();
+  const conFairValue = (valoracionJson.simbolos || []).filter((item) => item.fair_value !== null);
+  console.log(
+    'valoracion',
+    valoracion.status,
+    'simbolos:',
+    (valoracionJson.simbolos || []).length,
+    'con fair value:',
+    conFairValue.length
+  );
+  if (conFairValue[0]) {
+    const detalle = await fetch(
+      `${base}/api/valoracion/nyse/${encodeURIComponent(conFairValue[0].simbolo)}`,
+      { headers: auth }
+    );
+    const detalleJson = await detalle.json();
+    console.log(
+      'detalle valoracion',
+      detalle.status,
+      detalleJson.simbolo,
+      'fair:',
+      detalleJson.promedio,
+      'modelos:',
+      (detalleJson.modelos || []).length,
+      'incluidos:',
+      detalleJson.modelos_incluidos
+    );
+  }
+
   const me = await fetch(`${base}/api/auth/me`, { headers: auth });
   console.log('me', me.status, (await me.json()).user?.email);
 }

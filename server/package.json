@@ -12,6 +12,16 @@
     "db:setup": "node scripts/setup_db.js",
     "db:seed:noticias": "node scripts/seed_noticias.js",
     "db:seed:mercado": "node scripts/seed_mercado.js",
+    "db:seed:carteras": "node scripts/seed_carteras.js",
+    "db:seed:eventos": "node scripts/seed_eventos.js",
+    "db:sync:precios": "node scripts/sync_precios.js",
+    "db:sync:eventos": "node scripts/sync_eventos.js",
+    "db:seed:benchmarks": "node scripts/seed_benchmarks.js",
+    "db:sync:noticias": "node scripts/sync_noticias.js",
+    "db:sync:fundamentales": "node scripts/sync_valoraciones.js --solo-fundamentales",
+    "db:recalcular:valoraciones": "node scripts/recalcular_valoraciones.js",
+    "db:sync:valoraciones": "node scripts/sync_valoraciones.js",
+    "check:valoracion": "node scripts/check_valoracion.js",
     "db:backfill:efectivo": "node scripts/backfill_efectivo.js"
   },
   "dependencies": {
@@ -20,6 +30,8 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "rss-parser": "^3.13.0",
+    "yahoo-finance2": "^4.0.6"
   }
 }

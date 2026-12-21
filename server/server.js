@@ -46,6 +46,8 @@ app.use('/api/noticias', require('./routes/noticias.routes'));
 app.use('/api/mercado', require('./routes/mercado.routes'));
 app.use('/api/activos', require('./routes/activos.routes'));
 app.use('/api/plantillas', require('./routes/plantillas.routes'));
+app.use('/api/eventos', require('./routes/eventos.routes'));
+app.use('/api/valoracion', require('./routes/valoracion.routes'));
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -62,6 +64,8 @@ const port = process.env.PORT || 5001;
 if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   app.listen(port, () => {
     console.log(`dev_finanzas API listening on :${port}`);
+    const { startEventosScheduler } = require('./services/eventosScheduler');
+    startEventosScheduler();
   });
 }
 

@@ -56,6 +56,8 @@ router.get('/', authenticate, async (req, res) => {
                 t.cantidad::float8 AS cantidad,
                 t.precio_unitario::float8 AS precio_unitario,
                 t.comision::float8 AS comision,
+                t.costo_operacion::float8 AS costo_operacion,
+                t.impuesto::float8 AS impuesto,
                 t.monto::float8 AS monto, t.moneda,
                 a.simbolo, a.nombre AS activo_nombre, a.tipo AS activo_tipo,
                 a.mercado, a.moneda AS activo_moneda
@@ -126,10 +128,18 @@ router.get('/', authenticate, async (req, res) => {
       const pos = posMap.get(key);
       if (tx.tipo === 'compra') {
         pos.cantidad += Number(tx.cantidad);
-        pos.costo += Number(tx.cantidad) * Number(tx.precio_unitario) + Number(tx.comision);
+        pos.costo +=
+          Number(tx.cantidad) * Number(tx.precio_unitario) +
+          Number(tx.comision) +
+          Number(tx.costo_operacion) +
+          Number(tx.impuesto);
       } else if (tx.tipo === 'venta') {
         pos.cantidad -= Number(tx.cantidad);
-        pos.costo -= Number(tx.cantidad) * Number(tx.precio_unitario) - Number(tx.comision);
+        pos.costo -=
+          Number(tx.cantidad) * Number(tx.precio_unitario) -
+          Number(tx.comision) -
+          Number(tx.costo_operacion) -
+          Number(tx.impuesto);
       } else if (tx.tipo === 'dividendo' && tx.dividendo_tipo === 'acciones') {
         pos.cantidad += Number(tx.cantidad);
       }
@@ -171,9 +181,17 @@ router.get('/', authenticate, async (req, res) => {
       const key = `${tx.portafolio_id}|${cur}`;
       const saldo = cashMap.get(key) || 0;
       if (tx.tipo === 'compra') {
-        cashMap.set(key, saldo - (tx.cantidad * tx.precio_unitario + tx.comision));
+        cashMap.set(
+          key,
+          saldo -
+            (tx.cantidad * tx.precio_unitario + tx.comision + tx.costo_operacion + tx.impuesto)
+        );
       } else if (tx.tipo === 'venta') {
-        cashMap.set(key, saldo + (tx.cantidad * tx.precio_unitario - tx.comision));
+        cashMap.set(
+          key,
+          saldo +
+            (tx.cantidad * tx.precio_unitario - tx.comision - tx.costo_operacion - tx.impuesto)
+        );
       } else if (tx.tipo === 'dividendo' && tx.dividendo_tipo === 'efectivo') {
         cashMap.set(key, saldo + Number(tx.monto));
       }
@@ -320,12 +338,20 @@ router.get('/', authenticate, async (req, res) => {
         if (tx.tipo === 'compra') {
           qty.set(tx.activo_id, (qty.get(tx.activo_id) || 0) + Number(tx.cantidad));
           if ((tx.moneda || 'USD') === moneda) {
-            cashVal -= Number(tx.cantidad) * Number(tx.precio_unitario) + Number(tx.comision);
+            cashVal -=
+              Number(tx.cantidad) * Number(tx.precio_unitario) +
+              Number(tx.comision) +
+              Number(tx.costo_operacion) +
+              Number(tx.impuesto);
           }
         } else if (tx.tipo === 'venta') {
           qty.set(tx.activo_id, (qty.get(tx.activo_id) || 0) - Number(tx.cantidad));
           if ((tx.moneda || 'USD') === moneda) {
-            cashVal += Number(tx.cantidad) * Number(tx.precio_unitario) - Number(tx.comision);
+            cashVal +=
+              Number(tx.cantidad) * Number(tx.precio_unitario) -
+              Number(tx.comision) -
+              Number(tx.costo_operacion) -
+              Number(tx.impuesto);
           }
         } else if (tx.tipo === 'dividendo' && tx.dividendo_tipo === 'acciones') {
           qty.set(tx.activo_id, (qty.get(tx.activo_id) || 0) + Number(tx.cantidad));

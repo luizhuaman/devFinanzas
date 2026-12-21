@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Modal from '../Modal.jsx';
 import { plantillasApi, portafoliosApi } from '../../services/api.js';
+import { brokerTienePlantilla } from '../../utils/plantillas.js';
 
 export default function NuevoPortafolioModal({ onClose, onCreated }) {
   const [brokers, setBrokers] = useState([]);
@@ -17,7 +18,7 @@ export default function NuevoPortafolioModal({ onClose, onCreated }) {
       .list()
       .then((data) => {
         if (!alive) return;
-        const list = data.brokers || [];
+        const list = (data.brokers || []).filter(brokerTienePlantilla);
         setBrokers(list);
         if (list[0]) setBrokerId(list[0].id);
       })
@@ -34,14 +35,14 @@ export default function NuevoPortafolioModal({ onClose, onCreated }) {
 
   async function onSubmit(event) {
     event.preventDefault();
-    if (!nombre.trim()) return;
+    if (!nombre.trim() || !brokerId) return;
     setError('');
     setBusy(true);
     try {
       const data = await portafoliosApi.create({
         nombre: nombre.trim(),
         descripcion: descripcion.trim() || undefined,
-        broker_id: brokerId || undefined,
+        broker_id: brokerId,
       });
       onCreated(data.portafolio.id);
     } catch (err) {
@@ -72,7 +73,7 @@ export default function NuevoPortafolioModal({ onClose, onCreated }) {
               disabled={brokersLoading || brokers.length === 0}
               required
             >
-              {brokers.length === 0 && <option value="">Sin brokers</option>}
+              {brokers.length === 0 && <option value="">Sin brokers con plantilla</option>}
               {brokers.map((broker) => (
                 <option key={broker.id} value={broker.id}>
                   {broker.nombre}
@@ -93,7 +94,8 @@ export default function NuevoPortafolioModal({ onClose, onCreated }) {
 
         {!brokersLoading && brokers.length === 0 && (
           <p className="muted modal-hint">
-            No hay brokers registrados. Crea una plantilla en el modulo{' '}
+            No hay brokers con una plantilla y costos configurados. Crea una plantilla en el
+            modulo{' '}
             <button
               type="button"
               className="link"
@@ -104,7 +106,7 @@ export default function NuevoPortafolioModal({ onClose, onCreated }) {
             >
               Plantillas
             </button>{' '}
-            para poder asociarla al portafolio.
+            para poder crear un portafolio.
           </p>
         )}
 
@@ -114,7 +116,10 @@ export default function NuevoPortafolioModal({ onClose, onCreated }) {
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancelar
           </button>
-          <button className="btn primary" disabled={busy || brokers.length === 0}>
+          <button
+            className="btn primary"
+            disabled={busy || brokersLoading || brokers.length === 0 || !brokerId}
+          >
             {busy ? 'Creando…' : 'Crear portafolio'}
           </button>
         </div>

@@ -5,6 +5,14 @@ const USER_AGENT =
 
 const cache = new Map();
 
+const NOMBRES_CORTOS = {
+  TSM: 'Taiwan Semiconductor',
+};
+
+function nombreCorto(simbolo, nombre) {
+  return NOMBRES_CORTOS[simbolo] || nombre;
+}
+
 function ttlMs() {
   const seconds = Number.parseInt(process.env.MARKET_CACHE_TTL_SECONDS, 10);
   return (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000;
@@ -59,7 +67,7 @@ async function getYahooQuote(row) {
 
   return {
     simbolo: row.simbolo,
-    nombre: meta.longName || meta.shortName || row.nombre,
+    nombre: nombreCorto(row.simbolo, meta.longName || meta.shortName || row.nombre),
     moneda: meta.currency || row.moneda,
     ultimo,
     apertura,
@@ -68,6 +76,12 @@ async function getYahooQuote(row) {
     cambio,
     cambio_pct: cambioPct,
     volumen,
+    minimo_52s: Number.isFinite(Number(meta.fiftyTwoWeekLow))
+      ? Number(meta.fiftyTwoWeekLow)
+      : null,
+    maximo_52s: Number.isFinite(Number(meta.fiftyTwoWeekHigh))
+      ? Number(meta.fiftyTwoWeekHigh)
+      : null,
     hora: meta.regularMarketTime
       ? new Date(meta.regularMarketTime * 1000).toISOString()
       : new Date().toISOString(),
@@ -125,7 +139,7 @@ async function getBvlQuotes(rows) {
     if (!d || !Number.isFinite(Number(d[1]))) continue;
     simbolos.push({
       simbolo: row.simbolo,
-      nombre: d[9] || row.nombre,
+      nombre: nombreCorto(row.simbolo, d[9] || row.nombre),
       moneda: d[8] || row.moneda,
       ultimo: Number(d[1]),
       apertura: Number(d[2] ?? d[1]),

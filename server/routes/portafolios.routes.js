@@ -48,8 +48,8 @@ async function getSaldo(portafolioId, moneda, client = null) {
      tx AS (
        SELECT COALESCE(SUM(
          CASE
-           WHEN tipo = 'compra' THEN cantidad * precio_unitario + comision
-           WHEN tipo = 'venta' THEN -(cantidad * precio_unitario - comision)
+           WHEN tipo = 'compra' THEN cantidad * precio_unitario + comision + costo_operacion + impuesto
+           WHEN tipo = 'venta' THEN -(cantidad * precio_unitario - comision - costo_operacion - impuesto)
            WHEN tipo = 'dividendo' AND dividendo_tipo = 'efectivo' THEN -monto
            ELSE 0
          END
@@ -88,17 +88,48 @@ async function getPosicionCantidad(portafolioId, activoId, client) {
   return Number(rows[0]?.cantidad || 0);
 }
 
+async function brokerTienePlantillaCostos(brokerId) {
+  const { rows } = await query(
+    `SELECT 1
+     FROM plantillas p
+     WHERE p.broker_id = $1
+       AND EXISTS (
+         SELECT 1
+         FROM plantilla_monedas pm
+         WHERE pm.plantilla_id = p.id
+       )
+     LIMIT 1`,
+    [brokerId]
+  );
+  return rows.length > 0;
+}
+
 async function getPlantillasBroker(brokerId) {
   if (!brokerId) return [];
-  const { rows } = await query(
-    `SELECT id, broker_id, nombre, version, vigente_desde,
-            comision_compra_pct, comision_venta_pct, costo_deposito, costo_retiro, moneda
+  const { rows: plantillaRows } = await query(
+    `SELECT id, broker_id, nombre, version, vigente_desde
      FROM plantillas
      WHERE broker_id = $1
      ORDER BY vigente_desde DESC, version DESC`,
     [brokerId]
   );
-  return rows.map(mapPlantilla);
+  if (plantillaRows.length === 0) return [];
+
+  const ids = plantillaRows.map((row) => row.id);
+  const { rows: tarifaRows } = await query(
+    `SELECT plantilla_id, moneda, comision_compra_pct, comision_venta_pct,
+            costo_operacion, impuesto_pct, costo_deposito, costo_retiro
+     FROM plantilla_monedas
+     WHERE plantilla_id = ANY($1::uuid[])
+     ORDER BY moneda ASC`,
+    [ids]
+  );
+  const byPlantilla = new Map();
+  for (const row of tarifaRows) {
+    if (!byPlantilla.has(row.plantilla_id)) byPlantilla.set(row.plantilla_id, []);
+    byPlantilla.get(row.plantilla_id).push(row);
+  }
+  return plantillaRows.map((row) => mapPlantilla(row, byPlantilla.get(row.id) || []));
 }
 
 async function getDetalle(portafolioId) {
@@ -119,8 +150,10 @@ async function getDetalle(portafolioId) {
            ELSE 0
          END) AS cantidad,
          SUM(CASE
-           WHEN t.tipo = 'compra' THEN (t.cantidad * t.precio_unitario + t.comision)
-           WHEN t.tipo = 'venta' THEN -(t.cantidad * t.precio_unitario - t.comision)
+           WHEN t.tipo = 'compra' THEN
+             (t.cantidad * t.precio_unitario + t.comision + t.costo_operacion + t.impuesto)
+           WHEN t.tipo = 'venta' THEN
+             -(t.cantidad * t.precio_unitario - t.comision - t.costo_operacion - t.impuesto)
            ELSE 0
          END) AS costo
        FROM transacciones t
@@ -144,6 +177,8 @@ async function getDetalle(portafolioId) {
     `SELECT t.id, t.tipo, t.fecha, t.cantidad::float8 AS cantidad,
             t.precio_unitario::float8 AS precio_unitario,
             t.comision::float8 AS comision,
+            t.costo_operacion::float8 AS costo_operacion,
+            t.impuesto::float8 AS impuesto,
             t.moneda, t.monto::float8 AS monto, t.dividendo_tipo, t.notas,
             t.plantilla_id, pl.nombre AS plantilla_nombre,
             t.created_at, a.simbolo, a.nombre AS activo_nombre
@@ -182,9 +217,21 @@ async function getDetalle(portafolioId) {
 
   const movimientosAcciones = txRows.map((row) => {
     let monto = 0;
-    if (row.tipo === 'compra') monto = row.cantidad * row.precio_unitario + row.comision;
-    else if (row.tipo === 'venta') monto = row.cantidad * row.precio_unitario - row.comision;
-    else if (row.tipo === 'dividendo' && row.dividendo_tipo === 'efectivo') monto = row.monto;
+    if (row.tipo === 'compra') {
+      monto =
+        row.cantidad * row.precio_unitario +
+        row.comision +
+        row.costo_operacion +
+        row.impuesto;
+    } else if (row.tipo === 'venta') {
+      monto =
+        row.cantidad * row.precio_unitario -
+        row.comision -
+        row.costo_operacion -
+        row.impuesto;
+    } else if (row.tipo === 'dividendo' && row.dividendo_tipo === 'efectivo') {
+      monto = row.monto;
+    }
 
     return {
       id: `tx-${row.id}`,
@@ -199,6 +246,8 @@ async function getDetalle(portafolioId) {
       cantidad: row.cantidad,
       precio_unitario: row.precio_unitario,
       comision: row.comision,
+      costo_operacion: row.costo_operacion,
+      impuesto: row.impuesto,
       monto,
       moneda: row.moneda,
       dividendo_tipo: row.dividendo_tipo,
@@ -218,6 +267,8 @@ async function getDetalle(portafolioId) {
     cantidad: 0,
     precio_unitario: 0,
     comision: 0,
+    costo_operacion: 0,
+    impuesto: 0,
     monto: row.monto,
     costo: row.costo,
     moneda: row.moneda,
@@ -284,12 +335,32 @@ router.get('/', authenticate, async (req, res) => {
     const { rows } = await query(
       `SELECT p.id, p.nombre, p.descripcion, p.moneda_base, p.created_at,
               p.broker_id, b.nombre AS broker_nombre,
-              COUNT(t.id)::int AS transacciones
+              COUNT(t.id)::int AS transacciones,
+              COALESCE(m.monedas, ARRAY[]::text[]) AS monedas
        FROM portafolios p
        LEFT JOIN brokers b ON b.id = p.broker_id
        LEFT JOIN transacciones t ON t.portafolio_id = p.id
+       LEFT JOIN LATERAL (
+         SELECT ARRAY_AGG(DISTINCT a.moneda::text ORDER BY a.moneda::text) AS monedas
+         FROM (
+           SELECT t2.activo_id
+           FROM transacciones t2
+           WHERE t2.portafolio_id = p.id
+           GROUP BY t2.activo_id
+           HAVING SUM(
+             CASE
+               WHEN t2.tipo = 'compra' THEN t2.cantidad
+               WHEN t2.tipo = 'venta' THEN -t2.cantidad
+               WHEN t2.tipo = 'dividendo' AND t2.dividendo_tipo = 'acciones' THEN t2.cantidad
+               ELSE 0
+             END
+           ) > 0
+         ) pos
+         JOIN activos a ON a.id = pos.activo_id
+         WHERE a.moneda IN ('PEN', 'USD')
+       ) m ON true
        WHERE p.usuario_id = $1
-       GROUP BY p.id, b.nombre
+       GROUP BY p.id, b.nombre, m.monedas
        ORDER BY p.created_at ASC`,
       [req.user.id]
     );
@@ -307,13 +378,18 @@ router.post('/', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'El nombre del portafolio es obligatorio' });
     }
 
-    let brokerId = null;
-    if (broker_id) {
-      const brokerRes = await query('SELECT id FROM brokers WHERE id = $1', [broker_id]);
-      if (brokerRes.rowCount === 0) {
-        return res.status(400).json({ error: 'Broker no encontrado' });
-      }
-      brokerId = broker_id;
+    const brokerId = broker_id ? String(broker_id) : null;
+    if (!brokerId) {
+      return res.status(400).json({ error: 'Selecciona un broker con una plantilla creada' });
+    }
+    const brokerRes = await query('SELECT id FROM brokers WHERE id = $1', [brokerId]);
+    if (brokerRes.rowCount === 0) {
+      return res.status(400).json({ error: 'Broker no encontrado' });
+    }
+    if (!(await brokerTienePlantillaCostos(brokerId))) {
+      return res.status(400).json({
+        error: 'El broker seleccionado no tiene una plantilla con costos configurados',
+      });
     }
 
     const moneda = String(moneda_base || 'USD').slice(0, 3).toUpperCase();
@@ -360,11 +436,17 @@ router.patch('/:id', authenticate, async (req, res) => {
     let brokerId = portafolio.broker_id;
     if (has('broker_id')) {
       brokerId = body.broker_id ? String(body.broker_id) : null;
-      if (brokerId) {
-        const brokerRes = await query('SELECT id FROM brokers WHERE id = $1', [brokerId]);
-        if (brokerRes.rowCount === 0) {
-          return res.status(400).json({ error: 'Broker no encontrado' });
-        }
+      if (!brokerId) {
+        return res.status(400).json({ error: 'Selecciona un broker con una plantilla creada' });
+      }
+      const brokerRes = await query('SELECT id FROM brokers WHERE id = $1', [brokerId]);
+      if (brokerRes.rowCount === 0) {
+        return res.status(400).json({ error: 'Broker no encontrado' });
+      }
+      if (!(await brokerTienePlantillaCostos(brokerId))) {
+        return res.status(400).json({
+          error: 'El broker seleccionado no tiene una plantilla con costos configurados',
+        });
       }
     }
 
@@ -461,10 +543,13 @@ router.post('/:id/transacciones', authenticate, async (req, res) => {
     const moneda = activo.moneda || 'USD';
 
     const outcome = await withTransaction(async (client) => {
-      const plantilla = await resolverPlantilla(portafolio.broker_id, fecha, client);
+      const plantilla = await resolverPlantilla(portafolio.broker_id, fecha, moneda, client);
       const pct =
         tipo === 'compra' ? plantilla.comision_compra_pct : plantilla.comision_venta_pct;
-      const comision = round4(cantidad * precio * (pct / 100));
+      const importe = cantidad * precio;
+      const comision = round4(importe * (pct / 100));
+      const costoOperacion = round4(Number(plantilla.costo_operacion || 0));
+      const impuesto = round4(importe * (Number(plantilla.impuesto_pct || 0) / 100));
       let saldo = await getSaldo(portafolio.id, moneda, client);
 
       if (tipo === 'compra') {
@@ -494,7 +579,7 @@ router.post('/:id/transacciones', authenticate, async (req, res) => {
           saldo += montoFondo - costoDeposito;
         }
 
-        const costoTotal = cantidad * precio + comision;
+        const costoTotal = cantidad * precio + comision + costoOperacion + impuesto;
         if (saldo + 1e-6 < costoTotal) {
           const err = new Error(
             `Efectivo disponible insuficiente en ${moneda} (disponible: ${saldo.toFixed(2)})`
@@ -516,11 +601,14 @@ router.post('/:id/transacciones', authenticate, async (req, res) => {
       const { rows } = await client.query(
         `INSERT INTO transacciones
            (portafolio_id, activo_id, tipo, fecha, cantidad, precio_unitario, comision,
-            moneda, tipo_cambio, notas, plantilla_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10)
+            costo_operacion, impuesto, moneda, tipo_cambio, notas, plantilla_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12)
          RETURNING id, tipo, fecha, cantidad::float8 AS cantidad,
                    precio_unitario::float8 AS precio_unitario,
-                   comision::float8 AS comision, moneda, notas, plantilla_id`,
+                   comision::float8 AS comision,
+                   costo_operacion::float8 AS costo_operacion,
+                   impuesto::float8 AS impuesto,
+                   moneda, notas, plantilla_id`,
         [
           portafolio.id,
           activoId,
@@ -529,6 +617,8 @@ router.post('/:id/transacciones', authenticate, async (req, res) => {
           cantidad,
           precio,
           comision,
+          costoOperacion,
+          impuesto,
           moneda,
           body.notas || null,
           plantilla.id,
@@ -539,6 +629,7 @@ router.post('/:id/transacciones', authenticate, async (req, res) => {
         ...rows[0],
         plantilla_nombre: plantilla.nombre,
         comision_pct: pct,
+        impuesto_pct: Number(plantilla.impuesto_pct || 0),
       };
     });
 
@@ -583,7 +674,7 @@ router.post('/:id/efectivo', authenticate, async (req, res) => {
     }
 
     const outcome = await withTransaction(async (client) => {
-      const plantilla = await resolverPlantilla(portafolio.broker_id, fecha, client);
+      const plantilla = await resolverPlantilla(portafolio.broker_id, fecha, moneda, client);
       const costo = Number(
         tipo === 'deposito' ? plantilla.costo_deposito : plantilla.costo_retiro
       ) || 0;

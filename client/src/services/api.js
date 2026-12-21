@@ -129,7 +129,34 @@ export const noticiasApi = {
   },
 };
 
+export const eventosApi = {
+  list: ({ mes, tipo, misActivos } = {}) => {
+    const params = new URLSearchParams();
+    if (mes) params.set('mes', mes);
+    if (tipo && tipo !== 'todos') params.set('tipo', tipo);
+    if (misActivos) params.set('misActivos', 'true');
+    const qs = params.toString();
+    return request(`/eventos${qs ? `?${qs}` : ''}`);
+  },
+};
+
 export const mercadoApi = {
   list: (mercado) => request(`/mercado?mercado=${encodeURIComponent(mercado)}`),
   addSimbolo: (payload) => request('/mercado/simbolos', { method: 'POST', body: payload }),
+};
+
+export const valoracionApi = {
+  resumen: (mercado) => request(`/valoracion?mercado=${encodeURIComponent(mercado)}`),
+  detalle: (mercado, simbolo) =>
+    request(`/valoracion/${encodeURIComponent(mercado)}/${encodeURIComponent(simbolo)}`),
+  guardarSupuestos: (mercado, simbolo, overrides) =>
+    request(
+      `/valoracion/${encodeURIComponent(mercado)}/${encodeURIComponent(simbolo)}/supuestos`,
+      { method: 'PUT', body: { overrides } }
+    ),
+  restaurarSupuestos: (mercado, simbolo) =>
+    request(
+      `/valoracion/${encodeURIComponent(mercado)}/${encodeURIComponent(simbolo)}/supuestos`,
+      { method: 'DELETE' }
+    ),
 };

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Modal from '../Modal.jsx';
 import { activosApi, portafoliosApi } from '../../services/api.js';
 import { money, todayIso } from '../../utils/format.js';
-import { resolverPlantilla } from '../../utils/plantillas.js';
+import { resolverPlantilla, resolverVersionPlantilla } from '../../utils/plantillas.js';
 
 const MONEDAS = ['USD', 'PEN'];
 const TIPOS_ACTIVO = ['accion', 'etf', 'bono', 'cripto', 'fondo'];
@@ -39,13 +39,22 @@ export default function AccionModal({
   const moneda = esNuevo ? nuevo.moneda : activo?.moneda || 'USD';
   const disponible = Number(saldos?.[moneda] || 0);
 
-  const plantilla = resolverPlantilla(plantillas, fecha);
+  const version = resolverVersionPlantilla(plantillas, fecha);
+  const plantilla = resolverPlantilla(plantillas, fecha, moneda);
   const pct = plantilla
     ? tipo === 'compra'
       ? Number(plantilla.comision_compra_pct || 0)
       : Number(plantilla.comision_venta_pct || 0)
     : 0;
-  const comisionCalculada = (Number(cantidad) || 0) * (Number(precio) || 0) * (pct / 100);
+  const importe = (Number(cantidad) || 0) * (Number(precio) || 0);
+  const comisionCalculada = importe * (pct / 100);
+  const costoOperacion = plantilla ? Number(plantilla.costo_operacion || 0) : 0;
+  const impuestoPct = plantilla ? Number(plantilla.impuesto_pct || 0) : 0;
+  const impuestoCalculado = importe * (impuestoPct / 100);
+  const totalCalculado =
+    tipo === 'compra'
+      ? importe + comisionCalculada + costoOperacion + impuestoCalculado
+      : importe - comisionCalculada - costoOperacion - impuestoCalculado;
   const costoDeposito = plantilla ? Number(plantilla.costo_deposito || 0) : 0;
 
   async function onSubmit(event) {
@@ -220,15 +229,35 @@ export default function AccionModal({
           </label>
         </div>
 
+        <div className="modal-grid">
+          <label>
+            Costo de operacion ({moneda})
+            <input value={money(costoOperacion, moneda)} readOnly className="readonly" />
+          </label>
+          <label>
+            Impuesto{plantilla ? ` (${impuestoPct.toFixed(2)}%)` : ''}
+            <input value={money(impuestoCalculado, moneda)} readOnly className="readonly" />
+          </label>
+          <label>
+            {tipo === 'compra' ? 'Total compra' : 'Total venta'} ({moneda})
+            <input value={money(totalCalculado, moneda)} readOnly className="readonly" />
+          </label>
+        </div>
+
         {!broker && (
           <div className="error">
             Este portafolio no tiene un broker asignado. Asignalo en la cabecera del portafolio
             para calcular comisiones.
           </div>
         )}
-        {broker && !plantilla && (
+        {broker && !version && (
           <div className="error">
             No hay una plantilla vigente de {broker.nombre} para la fecha seleccionada.
+          </div>
+        )}
+        {broker && version && !plantilla && (
+          <div className="error">
+            La plantilla {version.nombre} no tiene configuracion para {moneda}.
           </div>
         )}
 
@@ -272,8 +301,8 @@ export default function AccionModal({
                 </label>
                 {plantilla && (
                   <p className="muted modal-hint">
-                    Costo de deposito ({plantilla.moneda}): {money(costoDeposito, plantilla.moneda)} ·
-                    Neto acreditado: {money((Number(montoFondo) || 0) - costoDeposito, moneda)}
+                    Costo de deposito ({moneda}): {money(costoDeposito, moneda)} · Neto acreditado:{' '}
+                    {money((Number(montoFondo) || 0) - costoDeposito, moneda)}
                   </p>
                 )}
               </>

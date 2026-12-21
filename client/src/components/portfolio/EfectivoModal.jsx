@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Modal from '../Modal.jsx';
 import { portafoliosApi } from '../../services/api.js';
 import { money, todayIso } from '../../utils/format.js';
-import { resolverPlantilla } from '../../utils/plantillas.js';
+import { resolverPlantilla, resolverVersionPlantilla } from '../../utils/plantillas.js';
 
 export default function EfectivoModal({
   portafolioId,
@@ -20,7 +20,8 @@ export default function EfectivoModal({
   const [busy, setBusy] = useState(false);
 
   const disponible = Number(saldos?.[moneda] || 0);
-  const plantilla = resolverPlantilla(plantillas, fecha);
+  const version = resolverVersionPlantilla(plantillas, fecha);
+  const plantilla = resolverPlantilla(plantillas, fecha, moneda);
   const costo = plantilla
     ? Number(
         tipo === 'deposito' ? plantilla.costo_deposito || 0 : plantilla.costo_retiro || 0
@@ -99,7 +100,7 @@ export default function EfectivoModal({
           <label>
             {tipo === 'deposito' ? 'Costo de deposito' : 'Costo de retiro'}
             {plantilla ? ` (${plantilla.nombre})` : ''}
-            <input value={money(costo, plantilla?.moneda || moneda)} readOnly className="readonly" />
+            <input value={money(costo, moneda)} readOnly className="readonly" />
           </label>
         </div>
 
@@ -108,9 +109,14 @@ export default function EfectivoModal({
             Este portafolio no tiene un broker asignado. Asignalo en la cabecera del portafolio.
           </div>
         )}
-        {broker && !plantilla && (
+        {broker && !version && (
           <div className="error">
             No hay una plantilla vigente de {broker.nombre} para la fecha seleccionada.
+          </div>
+        )}
+        {broker && version && !plantilla && (
+          <div className="error">
+            La plantilla {version.nombre} no tiene configuracion para {moneda}.
           </div>
         )}
 

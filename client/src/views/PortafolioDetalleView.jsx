@@ -2,10 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
 import { activosApi, plantillasApi, portafoliosApi } from '../services/api.js';
 import { money, number } from '../utils/format.js';
+import { brokerTienePlantilla } from '../utils/plantillas.js';
 import Modal from '../components/Modal.jsx';
+import SortableTh from '../components/SortableTh.jsx';
+import InfoTooltip from '../components/InfoTooltip.jsx';
 import AccionModal from '../components/portfolio/AccionModal.jsx';
 import EfectivoModal from '../components/portfolio/EfectivoModal.jsx';
 import DividendoModal from '../components/portfolio/DividendoModal.jsx';
+import { sortRows, toggleSort } from '../utils/sort.js';
 
 const TABS = [
   { key: 'posiciones', label: 'Posiciones' },
@@ -13,7 +17,23 @@ const TABS = [
   { key: 'dividendos', label: 'Dividendos' },
 ];
 
-const MONEDAS = ['USD', 'PEN'];
+const PNL_HELP =
+  'P&L (ganancia/perdida): valor actual de tus posiciones menos su costo de compra. No incluye efectivo ni dividendos.';
+
+const POSICION_COLUMNS = [
+  {
+    key: 'nombre',
+    label: 'Empresa',
+    type: 'string',
+    accessor: (row) => row.simbolo || row.nombre || '',
+  },
+  { key: 'cantidad', label: 'Cantidad', type: 'number', num: true },
+  { key: 'costo', label: 'Costo total', type: 'number', num: true },
+  { key: 'precio_actual', label: 'Precio actual', type: 'number', num: true },
+  { key: 'valor_actual', label: 'Valor actual', type: 'number', num: true },
+  { key: 'pnl', label: 'P&L', type: 'number', num: true },
+  { key: 'participacion', label: 'Participacion', type: 'number', num: true },
+];
 
 const TIPO_LABEL = {
   compra: 'Compra',
@@ -28,6 +48,10 @@ function movimientoDetalle(m) {
   if (m.tipo === 'compra' || m.tipo === 'venta') {
     let text = `${m.simbolo} · ${number(m.cantidad, 6)} u. × ${money(m.precio_unitario, m.moneda)}`;
     if (Number(m.comision) > 0) text += ` · comision ${money(m.comision, m.moneda)}`;
+    if (Number(m.costo_operacion) > 0) {
+      text += ` · costo op. ${money(m.costo_operacion, m.moneda)}`;
+    }
+    if (Number(m.impuesto) > 0) text += ` · impuesto ${money(m.impuesto, m.moneda)}`;
     if (m.plantilla_nombre) text += ` (${m.plantilla_nombre})`;
     return text;
   }
@@ -43,16 +67,17 @@ function movimientoDetalle(m) {
   return text;
 }
 
-export default function PortafolioDetalleView({ id, onChanged }) {
+export default function PortafolioDetalleView({ id, onChanged, moneda = 'USD' }) {
   const [detail, setDetail] = useState(null);
   const [activos, setActivos] = useState([]);
   const [brokers, setBrokers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('posiciones');
+  const [sort, setSort] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal, setModal] = useState(null);
-  const [monedaVista, setMonedaVista] = useState('USD');
+  const monedaVista = moneda;
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ nombre: '', descripcion: '', broker_id: '' });
   const [editError, setEditError] = useState('');
@@ -69,7 +94,7 @@ export default function PortafolioDetalleView({ id, onChanged }) {
       ]);
       setDetail(d);
       setActivos(a.activos || []);
-      setBrokers(p.brokers || []);
+      setBrokers((p.brokers || []).filter(brokerTienePlantilla));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -111,6 +136,7 @@ export default function PortafolioDetalleView({ id, onChanged }) {
   function onDone() {
     setModal(null);
     load();
+    if (onChanged) onChanged();
   }
 
   function openEdit() {
@@ -186,8 +212,18 @@ export default function PortafolioDetalleView({ id, onChanged }) {
   };
   const efTitulo = `Efectivo ${monedaVista}`;
   const posicionesVista = posiciones.filter((row) => row.moneda === monedaVista);
+  const posicionesConParticipacion = posicionesVista.map((row) => ({
+    ...row,
+    participacion:
+      tm.valor_acciones > 0 ? (Number(row.valor_actual) / tm.valor_acciones) * 100 : 0,
+  }));
+  const posicionesOrdenadas = sortRows(posicionesConParticipacion, sort, POSICION_COLUMNS);
   const movimientosVista = movimientos.filter((m) => m.moneda === monedaVista);
   const dividendosVista = dividendos.filter((d) => d.moneda === monedaVista);
+
+  function onSort(key) {
+    setSort((prev) => toggleSort(prev, key));
+  }
 
   return (
     <div className="stack pf-detail">
@@ -214,18 +250,6 @@ export default function PortafolioDetalleView({ id, onChanged }) {
               </select>
             </label>
           )}
-          <div className="currency-toggle" role="group" aria-label="Moneda de vista">
-            {MONEDAS.map((cur) => (
-              <button
-                key={cur}
-                type="button"
-                className={monedaVista === cur ? 'active' : ''}
-                onClick={() => setMonedaVista(cur)}
-              >
-                {cur}
-              </button>
-            ))}
-          </div>
           <button type="button" className="icon-btn" onClick={openEdit} title="Editar portafolio">
             <Pencil size={16} />
           </button>
@@ -281,8 +305,9 @@ export default function PortafolioDetalleView({ id, onChanged }) {
           <span className="kpi-value">{money(tm.costo, monedaVista)}</span>
         </div>
         <div className={`kpi ${tm.pnl >= 0 ? 'up' : 'down'}`}>
-          <span className="kpi-label">
+          <span className="kpi-label pnl-label">
             P&amp;L {monedaVista} ({Number(tm.rentabilidad_pct || 0).toFixed(2)}%)
+            <InfoTooltip text={PNL_HELP} label="Explicacion de P&L" />
           </span>
           <span className="kpi-value">{money(tm.pnl, monedaVista)}</span>
         </div>
@@ -298,7 +323,7 @@ export default function PortafolioDetalleView({ id, onChanged }) {
             className={`news-tab ${tab === item.key ? 'active' : ''}`}
             onClick={() => setTab(item.key)}
           >
-            {item.label.toUpperCase()}
+            {item.label}
           </button>
         ))}
       </div>
@@ -314,17 +339,21 @@ export default function PortafolioDetalleView({ id, onChanged }) {
               <table className="market-table pf-table">
                 <thead>
                   <tr>
-                    <th>Empresa</th>
-                    <th className="num">Cantidad</th>
-                    <th className="num">Costo total</th>
-                    <th className="num">Precio actual</th>
-                    <th className="num">Valor actual</th>
-                    <th className="num">P&amp;L</th>
-                    <th className="num">Participacion</th>
+                    {POSICION_COLUMNS.map((column) => (
+                      <SortableTh
+                        key={column.key}
+                        label={column.label}
+                        sortKey={column.key}
+                        sort={sort}
+                        onSort={onSort}
+                        className={column.num ? 'num' : ''}
+                        hint={column.key === 'pnl' ? PNL_HELP : ''}
+                      />
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {posicionesVista.map((row) => (
+                  {posicionesOrdenadas.map((row) => (
                     <tr key={row.activo_id}>
                       <td className="market-name">
                         <strong>{row.nombre}</strong>
@@ -334,15 +363,13 @@ export default function PortafolioDetalleView({ id, onChanged }) {
                       <td className="num">{money(row.costo, row.moneda)}</td>
                       <td className="num">{money(row.precio_actual, row.moneda)}</td>
                       <td className="num">{money(row.valor_actual, row.moneda)}</td>
-                      <td className={`num ${row.pnl >= 0 ? 'up' : 'down'}`}>
+                      <td
+                        className={`num ${row.pnl >= 0 ? 'up' : 'down'}`}
+                        title={PNL_HELP}
+                      >
                         {money(row.pnl, row.moneda)}
                       </td>
-                      <td className="num">
-                        {tm.valor_acciones > 0
-                          ? ((Number(row.valor_actual) / tm.valor_acciones) * 100).toFixed(3)
-                          : '0.000'}
-                        %
-                      </td>
+                      <td className="num">{row.participacion.toFixed(3)}%</td>
                     </tr>
                   ))}
                 </tbody>
@@ -468,7 +495,7 @@ export default function PortafolioDetalleView({ id, onChanged }) {
                   }
                   required={brokers.length > 0}
                 >
-                  <option value="">{brokers.length === 0 ? 'Sin brokers' : 'Seleccione'}</option>
+                  <option value="">{brokers.length === 0 ? 'Sin brokers con plantilla' : 'Seleccione'}</option>
                   {brokers.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.nombre}
@@ -488,7 +515,8 @@ export default function PortafolioDetalleView({ id, onChanged }) {
             </label>
             {brokers.length === 0 && (
               <p className="muted modal-hint">
-                No hay brokers registrados. Crea uno en el modulo Plantillas.
+                No hay brokers con una plantilla y costos configurados. Crea una plantilla en el
+                modulo Plantillas.
               </p>
             )}
             {editError && <div className="error">{editError}</div>}

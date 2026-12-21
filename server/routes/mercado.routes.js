@@ -2,6 +2,9 @@ const express = require('express');
 const { query } = require('../config/db');
 const { authenticate } = require('../middleware/auth');
 const { getCotizaciones, validarSimbolo, getSesionMercado } = require('../services/mercado.service');
+const { syncEventos } = require('../services/eventos.service');
+const { syncFundamentoSimbolo } = require('../services/fundamentos.service');
+const { recalcularValoraciones } = require('../services/valoracion.service');
 
 const router = express.Router();
 
@@ -77,7 +80,54 @@ router.post('/simbolos', authenticate, async (req, res) => {
       [mercado, simbolo, meta.nombre, meta.moneda]
     );
 
-    return res.status(201).json({ simbolo: rows[0] });
+    let eventosSync = null;
+    try {
+      const syncResult = await syncEventos({
+        modo: 'full',
+        simbolos: new Set([simbolo]),
+        logger: console.log,
+      });
+      eventosSync = syncResult.resultados.map((item) => ({
+        fuente: item.fuente,
+        estado: item.estado,
+        insertados: item.insertados,
+        actualizados: item.actualizados,
+        eventos: item.eventos,
+      }));
+    } catch (err) {
+      console.error('mercado add simbolo eventos sync error', err);
+    }
+
+    let valoracionSync = null;
+    if (mercado === 'nyse') {
+      try {
+        const fundamentales = await syncFundamentoSimbolo({
+          mercado,
+          simbolo,
+          logger: console.log,
+        });
+        const valoraciones = await recalcularValoraciones({
+          mercado,
+          simbolos: [simbolo],
+          logger: console.log,
+        });
+        valoracionSync = {
+          fundamentales: {
+            estado: fundamentales.estado,
+            tipo: fundamentales.tipo || null,
+            snapshot_id: fundamentales.snapshotId || null,
+          },
+          valoraciones,
+        };
+      } catch (err) {
+        console.error('mercado add simbolo valoracion sync error', err);
+        valoracionSync = { estado: 'error', error: 'No se pudo calcular la valoracion' };
+      }
+    }
+
+    return res
+      .status(201)
+      .json({ simbolo: rows[0], eventos_sync: eventosSync, valoracion_sync: valoracionSync });
   } catch (err) {
     console.error('mercado add simbolo error', err);
     return res.status(500).json({ error: 'Error al agregar simbolo' });

@@ -11,7 +11,9 @@ import {
 import { ArrowDownRight, ArrowUpRight, Info } from 'lucide-react';
 import { dashboardApi } from '../services/api';
 import Modal from '../components/Modal.jsx';
+import SortableTh from '../components/SortableTh.jsx';
 import { money } from '../utils/format.js';
+import { sortRows, toggleSort } from '../utils/sort.js';
 
 const PERIODOS = [
   { key: 'semana', label: 'Semana' },
@@ -39,6 +41,63 @@ function fechaLarga() {
 
 function pct(value) {
   return `${Number(value || 0).toFixed(2)}%`;
+}
+
+const BROKER_COLUMNS = [
+  { key: 'moneda', label: 'Moneda', type: 'string' },
+  { key: 'valor_actual', label: 'Valor actual', type: 'number', num: true },
+  { key: 'efectivo', label: 'Efectivo', type: 'number', num: true },
+  { key: 'costo', label: 'Invertido', type: 'number', num: true },
+  { key: 'ganancia', label: 'Ganancia', type: 'number', num: true },
+  { key: 'rentabilidad_pct', label: 'Rend.', type: 'number', num: true },
+];
+
+function BrokerMonedasTable({ monedas }) {
+  const [sort, setSort] = useState(null);
+  const rows = sortRows(monedas, sort, BROKER_COLUMNS);
+
+  function onSort(key) {
+    setSort((prev) => toggleSort(prev, key));
+  }
+
+  return (
+    <div className="market-table-wrap">
+      <table className="market-table broker-table">
+        <thead>
+          <tr>
+            {BROKER_COLUMNS.map((column) => (
+              <SortableTh
+                key={column.key}
+                label={column.label}
+                sortKey={column.key}
+                sort={sort}
+                onSort={onSort}
+                className={column.num ? 'num' : ''}
+              />
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((m) => (
+            <tr key={m.moneda}>
+              <td>
+                <strong>{m.moneda}</strong>
+              </td>
+              <td className="num">{money(m.valor_actual, m.moneda)}</td>
+              <td className="num">{money(m.efectivo, m.moneda)}</td>
+              <td className="num">{money(m.costo, m.moneda)}</td>
+              <td className={`num ${Number(m.ganancia) >= 0 ? 'up' : 'down'}`}>
+                {money(m.ganancia, m.moneda)}
+              </td>
+              <td className={`num ${Number(m.rentabilidad_pct) >= 0 ? 'up' : 'down'}`}>
+                {pct(m.rentabilidad_pct)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 export default function DashboardView() {
@@ -278,38 +337,7 @@ export default function DashboardView() {
                 {broker.monedas.length === 0 ? (
                   <p className="muted">Sin inversiones ni efectivo aun.</p>
                 ) : (
-                  <div className="market-table-wrap">
-                    <table className="market-table broker-table">
-                      <thead>
-                        <tr>
-                          <th>Moneda</th>
-                          <th className="num">Valor actual</th>
-                          <th className="num">Efectivo</th>
-                          <th className="num">Invertido</th>
-                          <th className="num">Ganancia</th>
-                          <th className="num">Rend.</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {broker.monedas.map((m) => (
-                          <tr key={m.moneda}>
-                            <td>
-                              <strong>{m.moneda}</strong>
-                            </td>
-                            <td className="num">{money(m.valor_actual, m.moneda)}</td>
-                            <td className="num">{money(m.efectivo, m.moneda)}</td>
-                            <td className="num">{money(m.costo, m.moneda)}</td>
-                            <td className={`num ${Number(m.ganancia) >= 0 ? 'up' : 'down'}`}>
-                              {money(m.ganancia, m.moneda)}
-                            </td>
-                            <td className={`num ${Number(m.rentabilidad_pct) >= 0 ? 'up' : 'down'}`}>
-                              {pct(m.rentabilidad_pct)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <BrokerMonedasTable monedas={broker.monedas} />
                 )}
               </div>
             ))}

@@ -158,7 +158,8 @@ flowchart LR
 | `AuthContext.jsx` | Estado `user`/`loading`, `login`, `register`, `logout`, `reload`; carga de sesión vía `authApi.me()`. |
 | `ThemeContext.jsx` | Tema `light`/`dark`, persiste `df_theme`, aplica `data-theme` en `<html>`. |
 | `services/api.js` | `API_URL`, gestión de tokens (`df_access`, `df_refresh`), `request()` con reintento por refresh ante 401, `refresh()`, APIs por dominio. |
-| `views/*` | Login, Registro, Dashboard (rendimiento por moneda/broker, evolución con Recharts, TWR + modal), Portafolios (carrusel + detalle con editar/eliminar y selector PEN/USD), PortafolioDetalle (broker/plantillas, posiciones/movimientos/dividendos + modales), Noticias, Mercado (NYSE/BVL, horario 09–16 hora Perú, refresh 5 min solo abierto), Plantillas (brokers y versiones por vigencia), Perfil. |
+| `views/*` | Login, Registro, Dashboard (rendimiento por moneda/broker, evolución con Recharts, TWR + modal), Portafolios (carrusel + detalle con editar/eliminar y selector PEN/USD), PortafolioDetalle (broker/plantillas, posiciones/movimientos/dividendos + modales), Noticias (solo RSS externos), Calendar (calendario de eventos), Mercado (NYSE/BVL, horario 09–16 hora Perú, refresh 5 min solo abierto, tabla a ancho completo con Rango 52 sem. + Fair value + Upside y pop-up de modelos/supuestos), Conocimiento, Declarito IA, Plantillas (brokers y versiones por vigencia), Perfil. |
+| `FairValueCell.jsx` / `ValoracionDetalleModal.jsx` | Widget compacto de fair value (valor, rango mínimo–máximo y punto) e icono `Info`; modal con 12 modelos, fundamentales TTM y edición/restauración de supuestos. |
 | `index.css` | Sistema de diseño con variables CSS, temas claro/oscuro, breakpoint `768px`, mobile-first. |
 
 ### 4.2 Backend (`server/`)
@@ -226,19 +227,36 @@ flowchart LR
 | `routes/auth.routes.js` | Registro/login/refresh/me; bcrypt, emisión y verificación de JWT. |
 | `routes/portafolios.routes.js` | Listado (con conteo de transacciones) y creación, scoped por usuario. |
 | `routes/dashboard.routes.js` | KPIs y distribución por activo mediante CTE SQL + agregación JS. |
-| `routes/noticias.routes.js` | Listado global de noticias con filtros (`q`, `categoria`, `misActivos`) y paginación básica. |
+| `routes/noticias.routes.js` | Listado global de noticias con filtros (`q`, `categoria`, `misActivos`) y paginación básica; `POST /sync` protegido por `NOTICIAS_SYNC_SECRET`. |
+| `services/noticias.service.js` | Sincronización RSS (Yahoo Finance por símbolo, CNBC, MarketWatch, WSJ Markets, Investing.com, Nasdaq, The Motley Fool), clasificación, detección de símbolo y deduplicación por URL. |
+| `routes/eventos.routes.js` | Calendario de eventos por mes/tipo/mis activos y `POST /sync` protegido para cron externo. |
 | `routes/mercado.routes.js` | Cotizaciones por mercado (watchlist) y alta de símbolos validada contra el proveedor. |
 | `services/mercado.service.js` | Integración con Yahoo Finance (NYSE/NASDAQ) y TradingView scanner (BVL); mapeo, caché TTL 300 s y fallback a caché stale. |
 | `routes/activos.routes.js` | Catálogo de activos: listado y alta validada (usado por los modales de movimientos). |
-| `routes/plantillas.routes.js` | Brokers y versiones de plantillas (comisiones `%` compra/venta, costos fijos depósito/retiro, vigencia) con estados vigente/programada/histórica. |
+| `routes/plantillas.routes.js` | Brokers y versiones de plantillas; configuración por moneda (`PEN`/`USD`) de comisiones `%` compra/venta, costo fijo de operación, `%` impuesto y costos fijos depósito/retiro; vigencia y estados vigente/programada/histórica. |
 | `services/plantillas.service.js` | Resuelve la plantilla del broker vigente a una fecha y mapea sus campos numéricos/fechas. |
 | `routes/portafolios.routes.js` | Listar/crear/editar/eliminar portafolio (nombre, descripción, broker); detalle (broker, plantillas, saldos, `totales_por_moneda`, posiciones, movimientos, dividendos); altas transaccionales calculando comisiones/costos con la plantilla vigente. |
 | `routes/dashboard.routes.js` | Agregados por moneda y broker, historial de valor y TWR por periodo/moneda usando precios de cierre y flujos de caja. |
+| `routes/valoracion.routes.js` | `GET /api/valoracion` (resumen), `GET /api/valoracion/:mercado/:simbolo` (detalle), `PUT/DELETE .../supuestos` (overrides por usuario) y `POST /api/valoracion/sync` protegido por secreto. |
+| `services/valoracionModelos.js` | Motor puro de 12 modelos TTM; excluye EPV/DDM y modelos sin datos; devuelve modelos, promedio, rango y mediana. |
+| `services/fundamentos.service.js` | Yahoo Finance (`yahoo-finance2`) → normalización TTM/períodos → snapshots inmutables en `fundamentales_snapshots`/`fundamentales_periodos`; detecta cambios por hash. |
+| `services/valoracion.service.js` | Resuelve benchmarks y supuestos (base + overrides), calcula y persiste versiones en `valoraciones`, expone resumen/detalle y restauración; logs en `valoracion_sync_log`. |
+| `config/valoracion.js` | Defaults y benchmarks iniciales por símbolo/industria/sector/global (editables y versionados en `valoracion_benchmarks`). |
 | `middleware/auth.js` | Verifica `Bearer` con `JWT_SECRET` y adjunta `req.user`. |
 | `config/db.js` | Pool `pg` compartido; SSL según `DATABASE_SSL`; `max` según `PG_POOL_MAX`. |
 | `db/migrate.js` | Aplica migraciones pendientes en transacciones y registra en `schema_migrations`. |
 | `scripts/setup_db.js` | Migraciones + seed idempotente (usuario demo, activos, portafolio, transacciones, precios). |
 | `scripts/seed_noticias.js` | Migraciones + seed idempotente de noticias de ejemplo. |
+| `scripts/sync_noticias.js` | Sincronización de noticias externas por RSS; `--limite`, `--simbolos`. |
+| `scripts/sync_eventos.js` | Sincronizacion de eventos por adaptadores (Alpha Vantage, Yahoo, SEC, SMV), full/incremental, dry-run y estado por fuente. |
+| `scripts/seed_eventos.js` | Seed de respaldo de eventos para el calendario mensual. |
+| `scripts/seed_benchmarks.js` | Siembra/versiona benchmarks de valoración desde `config/valoracion.js`. |
+| `scripts/sync_valoraciones.js` | Sincroniza fundamentales NYSE y recalcula valoraciones (`--solo-fundamentales` para solo snapshots). |
+| `scripts/recalcular_valoraciones.js` | Recalcula valoraciones base y overrides desde los últimos snapshots sin llamar a Yahoo. |
+| `scripts/check_valoracion.js` | Asserts de fórmulas, fixtures (MU/NVDA/CRM) y exclusiones. |
+| `services/eventosScrapers.js` | Scraping/parseo normalizado de fuentes externas para eventos (Alpha Vantage, Yahoo, SEC, SMV y BVL DataOnDemand). |
+| `services/eventos.service.js` | Orquestacion de sync, upsert idempotente, estado y logs. |
+| `services/eventosScheduler.js` | Scheduler interno lun-vie 10:00/13:00/17:00 America/Lima. |
 | `scripts/seed_mercado.js` | Migraciones + seed idempotente de watchlist (12 NYSE + 10 BVL). |
 | `scripts/backfill_efectivo.js` | Depósito inicial idempotente en portafolios sin movimientos de efectivo. |
 | `migrations/001_init.sql` | DDL de las 5 tablas base + índices. |
@@ -246,6 +264,9 @@ flowchart LR
 | `migrations/003_movimientos.sql` | DDL de `movimientos_efectivo` + columnas `dividendo_tipo`/`monto` en `transacciones`. |
 | `migrations/004_mercado_simbolos.sql` | DDL de `mercado_simbolos` + índice `(mercado, orden)`. |
 | `migrations/005_plantillas.sql` | DDL de `brokers`, `plantillas` (versionadas + vigencia); `portafolios.broker_id`, `plantilla_id` y `costo` en movimientos. |
+| `migrations/006_plantilla_monedas.sql` | DDL de `plantilla_monedas` (tarifas por moneda), backfill desde `plantillas`; `costo_operacion` e `impuesto` en `transacciones`. |
+| `migrations/007_eventos.sql` | DDL de `eventos`, `eventos_sync_estado` y `eventos_sync_log` para el calendario. |
+| `migrations/008_valoracion.sql` | DDL de snapshots de fundamentales/períodos, benchmarks, supuestos, valoraciones versionadas y log de sync. |
 
 ---
 
@@ -289,14 +310,21 @@ erDiagram
     text nombre
     int version
     date vigente_desde
-    numeric comision_compra_pct "8,4"
-    numeric comision_venta_pct "8,4"
-    numeric costo_deposito "18,4"
-    numeric costo_retiro "18,4"
-    char moneda "PEN|USD"
     timestamptz created_at
   }
+  PLANTILLA_MONEDAS {
+    uuid id PK
+    uuid plantilla_id FK
+    char moneda "PEN|USD"
+    numeric comision_compra_pct "8,4"
+    numeric comision_venta_pct "8,4"
+    numeric costo_operacion "18,4"
+    numeric impuesto_pct "8,4"
+    numeric costo_deposito "18,4"
+    numeric costo_retiro "18,4"
+  }
   BROKERS ||--o{ PLANTILLAS : "versiona (1:N)"
+  PLANTILLAS ||--o{ PLANTILLA_MONEDAS : "configura por moneda (1:N)"
   BROKERS ||--o{ PORTAFOLIOS : "asociado (1:N)"
   ACTIVOS {
     uuid id PK
@@ -375,10 +403,13 @@ erDiagram
 - `mercado_simbolos`: watchlist global con `UNIQUE (mercado, simbolo)` y `CHECK` en `mercado`.
 - `movimientos_efectivo`: `portafolio_id` FK `ON DELETE CASCADE`, `tipo CHECK (deposito|retiro)`, `moneda CHECK (PEN|USD)`, `monto CHECK (> 0)`.
 - `transacciones.dividendo_tipo CHECK (acciones|efectivo)` y `transacciones.monto CHECK (>= 0)` (migración 003).
-- `plantillas`: `UNIQUE (broker_id, version)`, `UNIQUE (broker_id, vigente_desde)`, porcentajes y costos `>= 0`, `moneda CHECK (PEN|USD)`; plantillas inmutables (se versionan).
-- `portafolios.broker_id`, `transacciones.plantilla_id` y `movimientos_efectivo.plantilla_id` FK `ON DELETE SET NULL`; `movimientos_efectivo.costo CHECK (>= 0)` (migración 005).
+- `plantillas`: `UNIQUE (broker_id, version)`, `UNIQUE (broker_id, vigente_desde)`; plantillas inmutables (se versionan).
+- `plantilla_monedas` (migración 006): `UNIQUE (plantilla_id, moneda)`, `moneda CHECK (PEN|USD)`, porcentajes y costos `>= 0`; cada versión define tarifas independientes por moneda.
+- `portafolios.broker_id`, `transacciones.plantilla_id` y `movimientos_efectivo.plantilla_id` FK `ON DELETE SET NULL`; `movimientos_efectivo.costo CHECK (>= 0)` (migración 005); `transacciones.costo_operacion` e `impuesto` `CHECK (>= 0)` (migración 006).
 - Dinero y cantidades en `NUMERIC` (no flotantes).
 - IDs `uuid` con `gen_random_uuid()`.
+- Valoración (migración 008): `fundamentales_snapshots` y `valoraciones` son append-only; índices únicos parciales (`WHERE vigente = true`) garantizan una sola versión vigente por símbolo (y por usuario cuando hay overrides). Cada versión enlaza `reemplaza_id`; los cambios de proveedor/reexpresión se preservan como versiones nuevas sin sobrescribir. `valoracion_benchmarks` define prioridad símbolo > industria > sector > global.
+- `fundamentales_periodos` y `valoracion_sync_log` son auxiliares de auditoría; `valoracion_supuestos` guarda overrides JSONB por usuario/símbolo.
 
 ### 5.3 Índices
 | Índice | Tabla | Uso |
@@ -413,11 +444,11 @@ flowchart LR
   out --> kpi["KPIs:<br/>valor actual · costo · P&L · rentabilidad %"]
 ```
 
-- `cantidad = Σ compras − Σ ventas + Σ dividendos en acciones`; `costo = Σ(compra: cant×precio + comisión) − Σ(venta: cant×precio − comisión)`.
+- `cantidad = Σ compras − Σ ventas + Σ dividendos en acciones`; `costo = Σ(compra: cant×precio + comisión + costo_operacion + impuesto) − Σ(venta: cant×precio − comisión − costo_operacion − impuesto)`.
 - `valor_actual = cantidad × último_precio`; `P&L = valor_actual − costo`; `rentabilidad = P&L / costo × 100`.
 - Se descartan posiciones con `cantidad ≤ 0`. Los dividendos en acciones liberadas aumentan cantidad con costo 0; los dividendos en efectivo no alteran cantidad.
-- **Efectivo por moneda (portafolio):** `saldo = Σ depósitos(monto − costo) − Σ retiros(monto + costo) − Σ compras(cant×precio + comisión) + Σ ventas(cant×precio − comisión) + Σ dividendos efectivo(monto)`. Las compras validan saldo suficiente (o crean un depósito con “Nuevo fondo” en la misma transacción SQL).
-- **Plantilla del broker:** cada portafolio referencia un `broker_id`; para un movimiento de fecha `F` se usa la plantilla con `vigente_desde <= F` más reciente. La comisión (`%` compra/venta) y los costos fijos de depósito/retiro se calculan en el backend dentro de la transacción SQL y se guardan como snapshot (`plantilla_id`, `comision`/`costo`). Crear una nueva versión con fecha futura aplica automáticamente desde esa fecha sin alterar movimientos pasados.
+- **Efectivo por moneda (portafolio):** `saldo = Σ depósitos(monto − costo) − Σ retiros(monto + costo) − Σ compras(cant×precio + comisión + costo_operacion + impuesto) + Σ ventas(cant×precio − comisión − costo_operacion − impuesto) + Σ dividendos efectivo(monto)`. Las compras validan saldo suficiente (o crean un depósito con “Nuevo fondo” en la misma transacción SQL).
+- **Plantilla del broker:** cada portafolio referencia un `broker_id`; para un movimiento de fecha `F` y moneda `M` se usa la plantilla con `vigente_desde <= F` más reciente y su fila `plantilla_monedas` de moneda `M`. La comisión (`%` compra/venta), el costo fijo de operación, el impuesto (`%` del monto de compra o venta) y los costos fijos de depósito/retiro se calculan en el backend dentro de la transacción SQL y se guardan como snapshot (`plantilla_id`, `comision`, `costo_operacion`, `impuesto`/`costo`). Crear una nueva versión con fecha futura aplica automáticamente desde esa fecha sin alterar movimientos pasados.
 - **Rendimiento (dashboard):** agrega posiciones y efectivo por moneda y broker; construye una serie histórica de valor con los precios de cierre disponibles y los flujos de caja, y calcula TWR encadenando retornos diarios `(V_t − flujo_t) / V_{t−1} − 1`. No hay conversión FX: PEN y USD se reportan por separado.
 - **Horario de mercado:** `America/Lima`, lunes a viernes 09:00–16:00; fuera de ese rango el front pausa el polling (caché backend 300 s) y muestra badge “Mercado cerrado”.
 
@@ -653,6 +684,7 @@ flowchart LR
 | **ADR-008** | Clúster PostgreSQL local dedicado (`:5434`) | No depender de la clave del `postgres` local existente; aislamiento. | Proceso manual (no servicio); comandos `pg_ctl`. |
 | **ADR-009** | Runner de migraciones propio (SQL + `schema_migrations`) | Control total, dependencias mínimas, patrón conocido. | Sin herramientas como Prisma/Flyway; mantenimiento manual. |
 | **ADR-010** | Sin ORM (SQL con `pg`) | Queries claras y control de rendimiento; menor peso. | SQL manual y mapeo manual de resultados. |
+| **ADR-011** | Valoración TTM literal con snapshots inmutables | Evitar dependencia de actualizaciones futuras del proveedor y mantener trazabilidad; una sola metodología de 12 modelos (EPV/DDM excluidos) con fair value = promedio de modelos con datos. | Sin escenarios normalizados/híbridos; cada cambio de fundamentales, supuestos o metodología crea una nueva versión y conserva las anteriores. |
 
 ---
 

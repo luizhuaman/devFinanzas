@@ -1,6 +1,7 @@
 const express = require('express');
 const { query } = require('../config/db');
 const { authenticate } = require('../middleware/auth');
+const { syncNoticias } = require('../services/noticias.service');
 
 const router = express.Router();
 
@@ -80,6 +81,40 @@ router.get('/', authenticate, async (req, res) => {
   } catch (err) {
     console.error('noticias list error', err);
     return res.status(500).json({ error: 'Error al listar noticias' });
+  }
+});
+
+router.post('/sync', async (req, res) => {
+  const configured = process.env.NOTICIAS_SYNC_SECRET;
+  if (!configured) {
+    return res.status(503).json({ error: 'Sincronizacion de noticias no configurada' });
+  }
+  const headerSecret = req.headers['x-sync-secret'];
+  const auth = req.headers.authorization || '';
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  if (headerSecret !== configured && bearer !== configured) {
+    return res.status(401).json({ error: 'No autorizado' });
+  }
+
+  try {
+    const body = req.body || {};
+    const rawLimite = Number.parseInt(body.limite, 10);
+    const limite = Number.isFinite(rawLimite) && rawLimite > 0 ? Math.min(rawLimite, 30) : 12;
+    const simbolosYahoo = Array.isArray(body.simbolos)
+      ? body.simbolos.map((item) => String(item).toUpperCase())
+      : String(body.simbolos || '')
+          .split(',')
+          .map((item) => item.trim().toUpperCase())
+          .filter(Boolean);
+    const result = await syncNoticias({
+      limite,
+      simbolosYahoo: simbolosYahoo.length ? simbolosYahoo : null,
+      logger: console.log,
+    });
+    return res.json(result);
+  } catch (err) {
+    console.error('noticias sync error', err);
+    return res.status(500).json({ error: 'Error al sincronizar noticias' });
   }
 });
 

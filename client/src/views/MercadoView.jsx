@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
-import { mercadoApi } from '../services/api';
+import { mercadoApi, valoracionApi } from '../services/api';
+import SortableTh from '../components/SortableTh.jsx';
+import FairValueCell from '../components/FairValueCell.jsx';
+import ValoracionDetalleModal from '../components/ValoracionDetalleModal.jsx';
+import { sortRows, toggleSort } from '../utils/sort.js';
 
 const REFRESH_MS = Number(import.meta.env.VITE_MARKET_REFRESH_MS) || 300000;
 
@@ -8,6 +12,81 @@ const MERCADOS = [
   { key: 'nyse', label: 'NYSE' },
   { key: 'bvl', label: 'BVL' },
 ];
+
+function upsideDe(row) {
+  const fair = Number(row.valoracion?.fair_value);
+  const price = Number(row.ultimo);
+  if (
+    row.valoracion?.fair_value === null ||
+    row.valoracion?.fair_value === undefined ||
+    !Number.isFinite(fair) ||
+    !Number.isFinite(price) ||
+    price <= 0
+  ) {
+    return null;
+  }
+  return (fair / price - 1) * 100;
+}
+
+const COLUMNS = [
+  {
+    key: 'nombre',
+    label: 'Nombre',
+    type: 'string',
+    accessor: (row) => row.simbolo || row.nombre || '',
+  },
+  { key: 'ultimo', label: 'Ultimo', type: 'number', num: true },
+  { key: 'apertura', label: 'Apertura', type: 'number', num: true },
+  { key: 'maximo', label: 'Maximo', type: 'number', num: true },
+  { key: 'minimo', label: 'Minimo', type: 'number', num: true },
+  { key: 'cambio', label: 'Cambio', type: 'number', num: true },
+  { key: 'cambio_pct', label: 'Cambio %', type: 'number', num: true },
+  { key: 'volumen', label: 'Volumen', type: 'number', num: true },
+  {
+    key: 'rango_52s',
+    label: 'Rango 52 sem.',
+    type: 'number',
+    num: true,
+    accessor: (row) => {
+      const min = Number(row.minimo_52s);
+      const max = Number(row.maximo_52s);
+      const price = Number(row.ultimo);
+      if (
+        row.minimo_52s === null ||
+        row.maximo_52s === null ||
+        !Number.isFinite(min) ||
+        !Number.isFinite(max) ||
+        !Number.isFinite(price) ||
+        max <= min
+      ) {
+        return null;
+      }
+      return ((price - min) / (max - min)) * 100;
+    },
+  },
+  {
+    key: 'fair_value',
+    label: 'Fair value',
+    type: 'number',
+    num: true,
+    accessor: (row) => row.valoracion?.fair_value ?? null,
+  },
+  { key: 'upside', label: 'Upside', type: 'number', num: true, accessor: (row) => upsideDe(row) },
+];
+
+const PESOS_COLUMNA = {
+  nombre: 16,
+  ultimo: 8,
+  apertura: 8,
+  maximo: 8,
+  minimo: 8,
+  cambio: 8,
+  cambio_pct: 9,
+  volumen: 9,
+  rango_52s: 12,
+  fair_value: 15,
+  upside: 9,
+};
 
 function money(value, moneda) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
@@ -38,11 +117,15 @@ function volume(value) {
   );
 }
 
-function timeLabel(value) {
+function dateTimeLabel(value) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleTimeString('es-PE', { hour12: false });
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+  const time = date.toLocaleTimeString('es-PE', { hour12: false });
+  return `${day}/${month}/${year} ${time}`;
 }
 
 export default function MercadoView() {
@@ -50,12 +133,15 @@ export default function MercadoView() {
     () => window.localStorage.getItem('df_mercado_tab') || 'nyse'
   );
   const [data, setData] = useState(null);
+  const [valoraciones, setValoraciones] = useState([]);
+  const [detalle, setDetalle] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [simbolo, setSimbolo] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState('');
+  const [sort, setSort] = useState(null);
   const requestRef = useRef(0);
 
   useEffect(() => {
@@ -72,9 +158,13 @@ export default function MercadoView() {
         setLoading(true);
       }
       try {
-        const result = await mercadoApi.list(target);
+        const [result, valoracionResult] = await Promise.all([
+          mercadoApi.list(target),
+          target === 'nyse' ? valoracionApi.resumen(target).catch(() => null) : Promise.resolve(null),
+        ]);
         if (requestRef.current !== reqId) return;
         setData(result);
+        setValoraciones(valoracionResult?.simbolos || []);
         setError('');
       } catch (err) {
         if (requestRef.current !== reqId) return;
@@ -91,6 +181,9 @@ export default function MercadoView() {
 
   useEffect(() => {
     setData(null);
+    setValoraciones([]);
+    setDetalle(null);
+    setSort(null);
     setError('');
     setAddError('');
     load(mercado);
@@ -123,7 +216,31 @@ export default function MercadoView() {
     }
   }
 
-  const simbolos = data?.simbolos || [];
+  const mostrarValoracion = mercado === 'nyse';
+  const columnas = COLUMNS.filter(
+    (column) =>
+      mostrarValoracion ||
+      (column.key !== 'fair_value' && column.key !== 'upside' && column.key !== 'rango_52s')
+  );
+  const totalPeso = columnas.reduce(
+    (total, column) => total + (PESOS_COLUMNA[column.key] || 8),
+    0
+  );
+  const valoracionesPorSimbolo = new Map(
+    (valoraciones || []).map((item) => [item.simbolo, item])
+  );
+  const simbolos = sortRows(
+    (data?.simbolos || []).map((row) => ({
+      ...row,
+      valoracion: valoracionesPorSimbolo.get(row.simbolo) || null,
+    })),
+    sort,
+    columnas
+  );
+
+  function onSort(key) {
+    setSort((prev) => toggleSort(prev, key));
+  }
 
   return (
     <div className="stack market-view">
@@ -132,7 +249,7 @@ export default function MercadoView() {
           <h1>Mercado</h1>
           <p className="muted market-sub">
             {data?.fuente ? `Fuente: ${data.fuente}` : 'Cotizaciones en linea'}
-            {data?.actualizado_en ? ` · Actualizado ${timeLabel(data.actualizado_en)}` : ''}
+            {data?.actualizado_en ? ` · Actualizado ${dateTimeLabel(data.actualizado_en)}` : ''}
             {data?.stale ? ' · datos en cache' : ''}
           </p>
           {data?.sesion && (
@@ -200,32 +317,45 @@ export default function MercadoView() {
           <p className="muted">No hay simbolos en este mercado.</p>
         ) : (
           <div className="market-table-wrap">
-            <table className="market-table">
+            <table className={`market-table ${mostrarValoracion ? '' : 'market-table-bvl'}`.trim()}>
+              <colgroup>
+                {columnas.map((column) => (
+                  <col
+                    key={column.key}
+                    style={{
+                      width: `${(((PESOS_COLUMNA[column.key] || 8) / totalPeso) * 100).toFixed(4)}%`,
+                    }}
+                  />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
-                  <th>Nombre</th>
-                  <th>Simbolo</th>
-                  <th className="num">Ultimo</th>
-                  <th className="num">Apertura</th>
-                  <th className="num">Maximo</th>
-                  <th className="num">Minimo</th>
-                  <th className="num">Cambio</th>
-                  <th className="num">Cambio %</th>
-                  <th className="num">Volumen</th>
-                  <th className="num">Hora</th>
+                  {columnas.map((column) => (
+                    <SortableTh
+                      key={column.key}
+                      label={column.label}
+                      sortKey={column.key}
+                      sort={sort}
+                      onSort={onSort}
+                      className={column.num ? 'num' : ''}
+                    />
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {simbolos.map((row) => {
                   const tone =
                     Number(row.cambio) > 0 ? 'up' : Number(row.cambio) < 0 ? 'down' : '';
+                  const upside = upsideDe(row);
+                  const upsideTone = upside === null ? '' : upside > 0 ? 'up' : upside < 0 ? 'down' : '';
                   return (
                     <tr key={row.simbolo}>
                       <td className="market-name">
-                        <strong>{row.nombre}</strong>
-                        <small className="muted">{row.moneda}</small>
+                        <div className="market-name-inner">
+                          <strong title={row.nombre}>{row.nombre}</strong>
+                          <small className="market-symbol">{row.simbolo}</small>
+                        </div>
                       </td>
-                      <td className="market-symbol">{row.simbolo}</td>
                       <td className="num">{money(row.ultimo, row.moneda)}</td>
                       <td className="num">{number(row.apertura)}</td>
                       <td className="num">{number(row.maximo)}</td>
@@ -239,7 +369,36 @@ export default function MercadoView() {
                         {number(row.cambio_pct)}%
                       </td>
                       <td className="num">{volume(row.volumen)}</td>
-                      <td className="num">{timeLabel(row.hora)}</td>
+                      {mostrarValoracion && (
+                        <td className="num rango52-td">
+                          {row.minimo_52s !== null &&
+                          row.minimo_52s !== undefined &&
+                          row.maximo_52s !== null &&
+                          row.maximo_52s !== undefined ? (
+                            <span className="range52">
+                              {number(row.minimo_52s)} - {number(row.maximo_52s)}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      )}
+                      {mostrarValoracion && (
+                        <td className="fv-td">
+                          <FairValueCell
+                            valoracion={row.valoracion}
+                            simbolo={row.simbolo}
+                            onOpen={() => setDetalle({ simbolo: row.simbolo, precio: row.ultimo })}
+                          />
+                        </td>
+                      )}
+                      {mostrarValoracion && (
+                        <td className={`num ${upsideTone}`}>
+                          {upside === null
+                            ? '—'
+                            : `${upside > 0 ? '+' : ''}${number(upside)}%`}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -248,6 +407,16 @@ export default function MercadoView() {
           </div>
         )}
       </section>
+
+      {detalle && (
+        <ValoracionDetalleModal
+          mercado={mercado}
+          simbolo={detalle.simbolo}
+          precioActual={detalle.precio}
+          onClose={() => setDetalle(null)}
+          onChanged={() => load(mercado, { silent: true })}
+        />
+      )}
     </div>
   );
 }
