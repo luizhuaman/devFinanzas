@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw, Star } from 'lucide-react';
 import { mercadoApi, valoracionApi } from '../services/api';
 import SortableTh from '../components/SortableTh.jsx';
 import FairValueCell from '../components/FairValueCell.jsx';
@@ -142,11 +142,19 @@ export default function MercadoView() {
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState('');
   const [sort, setSort] = useState(null);
+  const [soloFavoritos, setSoloFavoritos] = useState(
+    () => window.localStorage.getItem('df_mercado_fav') === '1'
+  );
+  const [favBusy, setFavBusy] = useState({});
   const requestRef = useRef(0);
 
   useEffect(() => {
     window.localStorage.setItem('df_mercado_tab', mercado);
   }, [mercado]);
+
+  useEffect(() => {
+    window.localStorage.setItem('df_mercado_fav', soloFavoritos ? '1' : '0');
+  }, [soloFavoritos]);
 
   const load = useCallback(
     async (target, { silent = false } = {}) => {
@@ -216,6 +224,33 @@ export default function MercadoView() {
     }
   }
 
+  async function onToggleFavorito(row) {
+    if (!row.simbolo_id || favBusy[row.simbolo]) return;
+    setFavBusy((prev) => ({ ...prev, [row.simbolo]: true }));
+    setError('');
+    try {
+      if (row.favorito) {
+        await mercadoApi.removeFavorito(row.simbolo_id);
+      } else {
+        await mercadoApi.addFavorito(row.simbolo_id);
+      }
+      setData((prev) => ({
+        ...prev,
+        simbolos: (prev?.simbolos || []).map((item) =>
+          item.simbolo === row.simbolo ? { ...item, favorito: !row.favorito } : item
+        ),
+      }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setFavBusy((prev) => {
+        const next = { ...prev };
+        delete next[row.simbolo];
+        return next;
+      });
+    }
+  }
+
   const mostrarValoracion = mercado === 'nyse';
   const columnas = COLUMNS.filter(
     (column) =>
@@ -229,11 +264,14 @@ export default function MercadoView() {
   const valoracionesPorSimbolo = new Map(
     (valoraciones || []).map((item) => [item.simbolo, item])
   );
+  const favoritosCount = (data?.simbolos || []).filter((row) => row.favorito).length;
   const simbolos = sortRows(
-    (data?.simbolos || []).map((row) => ({
-      ...row,
-      valoracion: valoracionesPorSimbolo.get(row.simbolo) || null,
-    })),
+    (data?.simbolos || [])
+      .filter((row) => !soloFavoritos || row.favorito)
+      .map((row) => ({
+        ...row,
+        valoracion: valoracionesPorSimbolo.get(row.simbolo) || null,
+      })),
     sort,
     columnas
   );
@@ -304,6 +342,17 @@ export default function MercadoView() {
             <Plus size={16} />
             <span>{addBusy ? 'Agregando…' : 'Agregar'}</span>
           </button>
+          <button
+            type="button"
+            className={`fav-toggle ${soloFavoritos ? 'active' : ''}`}
+            aria-pressed={soloFavoritos}
+            title={soloFavoritos ? 'Ver todos los simbolos' : 'Ver solo favoritos'}
+            aria-label={soloFavoritos ? 'Ver todos los simbolos' : 'Ver solo favoritos'}
+            onClick={() => setSoloFavoritos((value) => !value)}
+          >
+            <Star size={18} fill={soloFavoritos ? 'currentColor' : 'none'} />
+            {favoritosCount > 0 && <span className="fav-count">{favoritosCount}</span>}
+          </button>
         </div>
         {addError && <div className="error market-add-error">{addError}</div>}
       </form>
@@ -314,7 +363,11 @@ export default function MercadoView() {
         {loading ? (
           <p className="muted">Cargando cotizaciones…</p>
         ) : simbolos.length === 0 ? (
-          <p className="muted">No hay simbolos en este mercado.</p>
+          <p className="muted">
+            {soloFavoritos
+              ? `No tienes favoritos en ${mercado.toUpperCase()}. Marca la estrella en un simbolo.`
+              : 'No hay simbolos en este mercado.'}
+          </p>
         ) : (
           <div className="market-table-wrap">
             <table className={`market-table ${mostrarValoracion ? '' : 'market-table-bvl'}`.trim()}>
@@ -352,8 +405,23 @@ export default function MercadoView() {
                     <tr key={row.simbolo}>
                       <td className="market-name">
                         <div className="market-name-inner">
-                          <strong title={row.nombre}>{row.nombre}</strong>
-                          <small className="market-symbol">{row.simbolo}</small>
+                          <button
+                            type="button"
+                            className={`fav-btn ${row.favorito ? 'active' : ''}`}
+                            onClick={() => onToggleFavorito(row)}
+                            disabled={!row.simbolo_id || Boolean(favBusy[row.simbolo])}
+                            aria-label={
+                              row.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos'
+                            }
+                            aria-pressed={Boolean(row.favorito)}
+                            title={row.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+                          >
+                            <Star size={15} fill={row.favorito ? 'currentColor' : 'none'} />
+                          </button>
+                          <div className="market-name-text">
+                            <strong title={row.nombre}>{row.nombre}</strong>
+                            <small className="market-symbol">{row.simbolo}</small>
+                          </div>
                         </div>
                       </td>
                       <td className="num">{money(row.ultimo, row.moneda)}</td>

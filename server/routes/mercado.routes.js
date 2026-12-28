@@ -37,7 +37,23 @@ router.get('/', authenticate, async (req, res) => {
     }
 
     const result = await getCotizaciones(mercado, rows);
-    return res.json({ ...result, sesion: getSesionMercado() });
+
+    const favRes = await query(
+      'SELECT simbolo_id FROM mercado_favoritos WHERE usuario_id = $1',
+      [req.user.id]
+    );
+    const favSet = new Set(favRes.rows.map((row) => row.simbolo_id));
+    const rowBySymbol = new Map(rows.map((row) => [row.simbolo, row]));
+    const simbolos = (result.simbolos || []).map((quote) => {
+      const row = rowBySymbol.get(quote.simbolo);
+      return {
+        ...quote,
+        simbolo_id: row ? row.id : null,
+        favorito: row ? favSet.has(row.id) : false,
+      };
+    });
+
+    return res.json({ ...result, simbolos, sesion: getSesionMercado() });
   } catch (err) {
     console.error('mercado error', err);
     return res
@@ -131,6 +147,50 @@ router.post('/simbolos', authenticate, async (req, res) => {
   } catch (err) {
     console.error('mercado add simbolo error', err);
     return res.status(500).json({ error: 'Error al agregar simbolo' });
+  }
+});
+
+router.post('/favoritos', authenticate, async (req, res) => {
+  try {
+    const simboloId = req.body?.simbolo_id;
+    if (!simboloId) {
+      return res.status(400).json({ error: 'Simbolo invalido' });
+    }
+
+    const exists = await query('SELECT id FROM mercado_simbolos WHERE id = $1', [simboloId]);
+    if (exists.rowCount === 0) {
+      return res.status(404).json({ error: 'Simbolo no encontrado' });
+    }
+
+    await query(
+      `INSERT INTO mercado_favoritos (usuario_id, simbolo_id)
+       VALUES ($1, $2)
+       ON CONFLICT (usuario_id, simbolo_id) DO NOTHING`,
+      [req.user.id, simboloId]
+    );
+
+    return res.status(201).json({ favorito: true });
+  } catch (err) {
+    console.error('mercado add favorito error', err);
+    return res.status(500).json({ error: 'Error al agregar favorito' });
+  }
+});
+
+router.delete('/favoritos/:simboloId', authenticate, async (req, res) => {
+  try {
+    const result = await query(
+      `DELETE FROM mercado_favoritos
+       WHERE usuario_id = $1 AND simbolo_id = $2
+       RETURNING simbolo_id`,
+      [req.user.id, req.params.simboloId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Favorito no encontrado' });
+    }
+    return res.status(204).end();
+  } catch (err) {
+    console.error('mercado remove favorito error', err);
+    return res.status(500).json({ error: 'Error al quitar favorito' });
   }
 });
 

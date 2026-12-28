@@ -916,9 +916,72 @@ input:focus {
 
 .market-name-inner {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.market-name-text {
+  display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.fav-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.fav-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.fav-btn.active {
+  color: #f59e0b;
+}
+
+.fav-btn:disabled {
+  opacity: 0.5;
+}
+
+.fav-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.fav-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.fav-toggle.active {
+  color: #f59e0b;
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.fav-count {
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .market-name strong {

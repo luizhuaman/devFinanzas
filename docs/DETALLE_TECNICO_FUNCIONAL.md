@@ -170,6 +170,7 @@ Para el usuario autenticado:
 6. El front refresca automáticamente cada `VITE_MARKET_REFRESH_MS` (default `300000` ms = 5 min) **solo si el mercado está abierto y la pestaña visible**; el botón **Actualizar** sigue disponible manualmente siempre.
 7. “Agregar símbolo” (`POST /api/mercado/simbolos`) valida el ticker contra el proveedor y lo incorpora a la watchlist (`409` si duplicado).
 8. **Horario de mercado**: lunes a viernes `09:00–16:00` hora Perú (`America/Lima`) para NYSE y BVL (sin contemplar feriados). El backend devuelve `sesion: { abierto, horario, zona }`; fuera de horario el front muestra “Mercado cerrado” y pausa el auto-refresh.
+9. **Favoritos (por usuario)**: `GET /api/mercado` agrega `simbolo_id` y `favorito` a cada fila. En la tabla, la estrella dentro de la celda Nombre marca/desmarca el favorito (`POST /api/mercado/favoritos`, `DELETE /api/mercado/favoritos/:simboloId`). El botón estrella on/off junto a **Agregar** filtra la tabla del mercado activo para mostrar solo favoritos (estado persistido en `localStorage` `df_mercado_fav`).
 
 ### 6.9 Valoración intrínseca (fair value)
 1. **Reglas:** 12 modelos fijos (P/E, P/S, P/B, EV/EBITDA, EV/EBIT, EV/Revenue; 5Y/10Y DCF Revenue Exit, 5Y/10Y DCF Growth Exit, 5Y/10Y DCF EBITDA Exit). **EPV y DDM Stable Growth se excluyen siempre**. No existen escenarios normalizados ni híbridos: todo se calcula con **TTM literal**.
@@ -218,7 +219,7 @@ Para el usuario autenticado:
 | Calendar | `#/calendar` | Calendario mensual de eventos con navegación por mes, filtros tipo/“Mis activos”, detalle del día y estados de sincronización. | ✅ |
 | Conocimiento | `#/conocimiento` | Tarjetas de temas de inversión y valoración; biblioteca en preparación. | ✅ |
 | Declarito IA | `#/declarito-ia` | Landing del asistente financiero con IA; estado “Próximamente”. | ✅ |
-| Mercado | `#/mercado` | Pestañas NYSE/BVL, tabla a ancho completo (Nombre con símbolo debajo, Último, Apertura, Máx, Mín, Cambio, %, Volumen, **Rango 52 sem.**, **Fair value** con barra de rango e icono de detalle, **Upside**; BVL sin las tres últimas), agregar símbolo, auto-refresh 5 min, actualización con fecha y hora. | ✅ |
+| Mercado | `#/mercado` | Pestañas NYSE/BVL, tabla a ancho completo (Nombre con estrella de favorito y símbolo debajo, Último, Apertura, Máx, Mín, Cambio, %, Volumen, **Rango 52 sem.**, **Fair value** con barra de rango e icono de detalle, **Upside**; BVL sin las tres últimas), agregar símbolo + botón estrella on/off para ver solo favoritos, auto-refresh 5 min, actualización con fecha y hora. | ✅ |
 
 | Perfil | `#/perfil` | Nombre, email, rol, cerrar sesión. | ✅ |
 | Shell / Layout | — | Sidebar plegable, bottom-nav móvil, topbar con toggle de tema. | ✅ |
@@ -563,6 +564,7 @@ erDiagram
 - **noticias** (migración `002_noticias.sql`): catálogo global; `categoria CHECK (Empresas|Economía|Mercados|Política|Tecnología)`, `simbolo text` opcional (ticker mostrado en el badge y usado por el filtro “Mis activos”), `fecha_publicacion date DEFAULT CURRENT_DATE`.
 - **eventos** (migración `007_eventos.sql`): calendario global normalizado; `tipo CHECK (resultados|dividendos|juntas|otros)`, `fecha date`, `simbolo`, `mercado CHECK (nyse|bvl)`, `estimado bool`, `fuente`, `fuente_id`, `fuente_url`, `UNIQUE (fuente, fuente_id)`. Tablas auxiliares `eventos_sync_estado` (cursor y último éxito por fuente) y `eventos_sync_log` (resumen de cada corrida).
 - **mercado_simbolos** (migración `004_mercado_simbolos.sql`): watchlist global; `mercado CHECK (nyse|bvl)`, `UNIQUE (mercado, simbolo)`, `orden int DEFAULT 100`.
+- **mercado_favoritos** (migración `009_mercado_favoritos.sql`): favoritos por usuario; `PK (usuario_id, simbolo_id)`, `usuario_id FK ON DELETE CASCADE`, `simbolo_id FK → mercado_simbolos ON DELETE CASCADE`, `created_at`.
 - **fundamentales_snapshots** (migración `008_valoracion.sql`): snapshots inmutables por `mercado + simbolo`; `fecha_corte`, `periodo_fin`, `moneda`, `fuente`, `fuente_fecha`, `datos jsonb`, `raw jsonb`, `hash`, `tipo CHECK (original|actualizacion|correccion_proveedor|reexpresion|nueva_estimacion)`, `reemplaza_id FK`, `vigente`; índice único parcial garantiza un solo vigente por símbolo.
 - **fundamentales_periodos**: `snapshot_id FK ON DELETE CASCADE`, `tipo CHECK (ttm|anual|trimestral)`, `fecha_inicio`, `fecha_fin`, `datos jsonb`.
 - **valoracion_benchmarks**: `mercado`, `simbolo`, `industria`, `sector` (nulos para scopes más generales), `metrica`, `valor`, `fuente`, `fecha_dato`, `vigente`; resolución por prioridad símbolo > industria > sector > global.
@@ -572,7 +574,7 @@ erDiagram
 - **schema_migrations**: `version text PK`, `applied_at timestamptz`.
 
 ### Índices
-`idx_portafolios_usuario`, `idx_transacciones_portafolio`, `idx_transacciones_portafolio_fecha`, `idx_transacciones_activo`, `idx_precios_activo_fecha`, `idx_noticias_fecha`, `idx_noticias_categoria`, `idx_noticias_simbolo`, `idx_mercado_simbolos_mercado`, `idx_efectivo_portafolio_fecha`, `idx_plantillas_broker_vigencia`, `idx_plantilla_monedas_plantilla`, `idx_eventos_fecha`, `idx_eventos_tipo`, `idx_eventos_simbolo`, `idx_fundamentales_snapshots_simbolo`, `idx_fundamentales_snapshots_hash`, `uq_fundamentales_snapshots_vigente`, `idx_fundamentales_periodos_snapshot`, `idx_valoracion_benchmarks_scope`, `idx_valoraciones_simbolo`, `idx_valoraciones_usuario`, `uq_valoraciones_base_vigente`, `uq_valoraciones_usuario_vigente`.
+`idx_portafolios_usuario`, `idx_transacciones_portafolio`, `idx_transacciones_portafolio_fecha`, `idx_transacciones_activo`, `idx_precios_activo_fecha`, `idx_noticias_fecha`, `idx_noticias_categoria`, `idx_noticias_simbolo`, `idx_mercado_simbolos_mercado`, `idx_mercado_favoritos_usuario`, `idx_efectivo_portafolio_fecha`, `idx_plantillas_broker_vigencia`, `idx_plantilla_monedas_plantilla`, `idx_eventos_fecha`, `idx_eventos_tipo`, `idx_eventos_simbolo`, `idx_fundamentales_snapshots_simbolo`, `idx_fundamentales_snapshots_hash`, `uq_fundamentales_snapshots_vigente`, `idx_fundamentales_periodos_snapshot`, `idx_valoracion_benchmarks_scope`, `idx_valoraciones_simbolo`, `idx_valoraciones_usuario`, `uq_valoraciones_base_vigente`, `uq_valoraciones_usuario_vigente`.
 
 ---
 
@@ -605,6 +607,8 @@ erDiagram
 | POST | `/api/noticias/sync` | `x-sync-secret` | `{ limite?, simbolos? }` | `{ feeds, insertados, existentes, duplicados, errores }` | 200 / 401 / 503 |
 | GET | `/api/mercado` | Bearer | Query: `mercado=nyse\|bvl` | `{ mercado, fuente, actualizado_en, stale, simbolos }` | 200 / 400 / 401 / 502 |
 | POST | `/api/mercado/simbolos` | Bearer | `{ mercado, simbolo }` | `{ simbolo, eventos_sync, valoracion_sync }` | 201 / 400 / 401 / 409 |
+| POST | `/api/mercado/favoritos` | Bearer | `{ simbolo_id }` | `{ favorito: true }` | 201 / 400 / 401 / 404 |
+| DELETE | `/api/mercado/favoritos/:simboloId` | Bearer | — | — (204) | 204 / 401 / 404 |
 | GET | `/api/valoracion` | Bearer | Query: `mercado=nyse\|bvl` | `{ mercado, actualizado_en, simbolos: [{ simbolo, fair_value, minimo, maximo, mediana, moneda, modelos_incluidos, modelos_total, fecha_corte, periodo_fin, actualizado_en, disponible, es_override }] }` | 200 / 400 / 401 |
 | GET | `/api/valoracion/:mercado/:simbolo` | Bearer | — | Detalle: `disponible`, `promedio`, `minimo`, `maximo`, `modelos[12]`, `supuestos`, `fundamentales`, `fuente`, `precio`, `potencial_pct`, `es_override`, `tiene_overrides` | 200 / 400 / 401 / 404 |
 | PUT | `/api/valoracion/:mercado/:simbolo/supuestos` | Bearer | `{ overrides: { wacc?, crecimiento?, crecimiento_terminal?, margen_fcf?, margen_ebitda?, multiplos?, multiplos_salida? } }` | Detalle recalculado con nueva versión de usuario | 200 / 400 / 401 / 404 |

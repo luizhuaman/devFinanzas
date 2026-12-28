@@ -143,6 +143,10 @@ export const eventosApi = {
 export const mercadoApi = {
   list: (mercado) => request(`/mercado?mercado=${encodeURIComponent(mercado)}`),
   addSimbolo: (payload) => request('/mercado/simbolos', { method: 'POST', body: payload }),
+  addFavorito: (simboloId) =>
+    request('/mercado/favoritos', { method: 'POST', body: { simbolo_id: simboloId } }),
+  removeFavorito: (simboloId) =>
+    request(`/mercado/favoritos/${encodeURIComponent(simboloId)}`, { method: 'DELETE' }),
 };
 
 export const valoracionApi = {

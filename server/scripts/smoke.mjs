@@ -93,6 +93,33 @@ async function main() {
       (mj.simbolos || []).length,
       first ? `${first.simbolo}=${first.ultimo} ${first.moneda}` : mj.error || ''
     );
+    if (mercado === 'nyse' && first?.simbolo_id) {
+      const addFav = await fetch(`${base}/api/mercado/favoritos`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ simbolo_id: first.simbolo_id }),
+      });
+      const mk2 = await fetch(`${base}/api/mercado?mercado=nyse`, { headers: auth });
+      const mj2 = await mk2.json();
+      const marcado = (mj2.simbolos || []).find((s) => s.simbolo === first.simbolo);
+      const delFav = await fetch(`${base}/api/mercado/favoritos/${first.simbolo_id}`, {
+        method: 'DELETE',
+        headers: auth,
+      });
+      const mk3 = await fetch(`${base}/api/mercado?mercado=nyse`, { headers: auth });
+      const mj3 = await mk3.json();
+      const desmarcado = (mj3.simbolos || []).find((s) => s.simbolo === first.simbolo);
+      console.log(
+        'favoritos',
+        addFav.status,
+        'marcado:',
+        marcado?.favorito,
+        'delete:',
+        delFav.status,
+        'desmarcado:',
+        desmarcado?.favorito
+      );
+    }
   }
 
   const valoracion = await fetch(`${base}/api/valoracion?mercado=nyse`, { headers: auth });

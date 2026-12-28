@@ -230,7 +230,7 @@ flowchart LR
 | `routes/noticias.routes.js` | Listado global de noticias con filtros (`q`, `categoria`, `misActivos`) y paginación básica; `POST /sync` protegido por `NOTICIAS_SYNC_SECRET`. |
 | `services/noticias.service.js` | Sincronización RSS (Yahoo Finance por símbolo, CNBC, MarketWatch, WSJ Markets, Investing.com, Nasdaq, The Motley Fool), clasificación, detección de símbolo y deduplicación por URL. |
 | `routes/eventos.routes.js` | Calendario de eventos por mes/tipo/mis activos y `POST /sync` protegido para cron externo. |
-| `routes/mercado.routes.js` | Cotizaciones por mercado (watchlist) y alta de símbolos validada contra el proveedor. |
+| `routes/mercado.routes.js` | Cotizaciones por mercado (watchlist), alta de símbolos validada contra el proveedor y favoritos por usuario (`GET` enriquecido con `simbolo_id`/`favorito`, `POST /favoritos`, `DELETE /favoritos/:simboloId`). |
 | `services/mercado.service.js` | Integración con Yahoo Finance (NYSE/NASDAQ) y TradingView scanner (BVL); mapeo, caché TTL 300 s y fallback a caché stale. |
 | `routes/activos.routes.js` | Catálogo de activos: listado y alta validada (usado por los modales de movimientos). |
 | `routes/plantillas.routes.js` | Brokers y versiones de plantillas; configuración por moneda (`PEN`/`USD`) de comisiones `%` compra/venta, costo fijo de operación, `%` impuesto y costos fijos depósito/retiro; vigencia y estados vigente/programada/histórica. |
@@ -267,6 +267,7 @@ flowchart LR
 | `migrations/006_plantilla_monedas.sql` | DDL de `plantilla_monedas` (tarifas por moneda), backfill desde `plantillas`; `costo_operacion` e `impuesto` en `transacciones`. |
 | `migrations/007_eventos.sql` | DDL de `eventos`, `eventos_sync_estado` y `eventos_sync_log` para el calendario. |
 | `migrations/008_valoracion.sql` | DDL de snapshots de fundamentales/períodos, benchmarks, supuestos, valoraciones versionadas y log de sync. |
+| `migrations/009_mercado_favoritos.sql` | DDL de `mercado_favoritos` (PK usuario_id + simbolo_id, FKs en cascada) + índice por usuario. |
 
 ---
 
@@ -401,6 +402,7 @@ erDiagram
 - `CHECK` en `activos.tipo`, `activos.mercado`, `transacciones.tipo`, `noticias.categoria`.
 - `noticias` es un catálogo global (sin `usuario_id`); `simbolo` es texto libre (no FK) para permitir tickers sin activo registrado.
 - `mercado_simbolos`: watchlist global con `UNIQUE (mercado, simbolo)` y `CHECK` en `mercado`.
+- `mercado_favoritos`: favoritos por usuario (`PK (usuario_id, simbolo_id)`, ambas FK `ON DELETE CASCADE`, `created_at`). El caché de cotizaciones no guarda favoritos; se aplican por request tras leer caché.
 - `movimientos_efectivo`: `portafolio_id` FK `ON DELETE CASCADE`, `tipo CHECK (deposito|retiro)`, `moneda CHECK (PEN|USD)`, `monto CHECK (> 0)`.
 - `transacciones.dividendo_tipo CHECK (acciones|efectivo)` y `transacciones.monto CHECK (>= 0)` (migración 003).
 - `plantillas`: `UNIQUE (broker_id, version)`, `UNIQUE (broker_id, vigente_desde)`; plantillas inmutables (se versionan).
@@ -423,6 +425,7 @@ erDiagram
 | `idx_noticias_categoria` | `noticias(categoria)` | Filtro por categoría |
 | `idx_noticias_simbolo` | `noticias(simbolo)` | Filtro “Mis activos” |
 | `idx_mercado_simbolos_mercado` | `mercado_simbolos(mercado, orden)` | Watchlist por mercado |
+| `idx_mercado_favoritos_usuario` | `mercado_favoritos(usuario_id)` | Favoritos del usuario |
 | `idx_efectivo_portafolio_fecha` | `movimientos_efectivo(portafolio_id, fecha)` | Movimientos y saldo de efectivo |
 | `idx_plantillas_broker_vigencia` | `plantillas(broker_id, vigente_desde DESC)` | Resolver versión vigente por fecha |
 
