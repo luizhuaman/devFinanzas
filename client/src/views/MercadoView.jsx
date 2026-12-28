@@ -5,6 +5,7 @@ import SortableTh from '../components/SortableTh.jsx';
 import FairValueCell from '../components/FairValueCell.jsx';
 import ValoracionDetalleModal from '../components/ValoracionDetalleModal.jsx';
 import { sortRows, toggleSort } from '../utils/sort.js';
+import { recomendacionLabel } from '../utils/analistas.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const REFRESH_MS = Number(import.meta.env.VITE_MARKET_REFRESH_MS) || 300000;
@@ -99,6 +100,14 @@ const COLUMNS = [
     num: true,
     accessor: (row) => row.valoracion?.fair_value ?? null,
   },
+  {
+    key: 'objetivo_analistas',
+    label: 'Objetivo analistas',
+    type: 'number',
+    num: true,
+    hint: 'Precio objetivo promedio de analistas (Yahoo Finance)',
+    accessor: (row) => row.valoracion?.analista?.objetivo_medio ?? null,
+  },
   { key: 'upside', label: 'Upside', type: 'number', num: true, accessor: (row) => upsideDe(row) },
 ];
 
@@ -115,6 +124,7 @@ const PESOS_COLUMNA = {
   eps_ttm: 10,
   market_cap: 14,
   fair_value: 15,
+  objetivo_analistas: 12,
   upside: 9,
 };
 
@@ -304,7 +314,13 @@ export default function MercadoView() {
   const mostrarValoracion = mercado === 'nyse';
   const esBvl = mercado === 'bvl';
   const columnas = COLUMNS.filter((column) => {
-    if (column.key === 'fair_value' || column.key === 'upside') return mostrarValoracion;
+    if (
+      column.key === 'fair_value' ||
+      column.key === 'objetivo_analistas' ||
+      column.key === 'upside'
+    ) {
+      return mostrarValoracion;
+    }
     if (column.key === 'eps_ttm' || column.key === 'market_cap') return esBvl;
     return true;
   });
@@ -454,6 +470,14 @@ export default function MercadoView() {
                     Number(row.cambio) > 0 ? 'up' : Number(row.cambio) < 0 ? 'down' : '';
                   const upside = upsideDe(row);
                   const upsideTone = upside === null ? '' : upside > 0 ? 'up' : upside < 0 ? 'down' : '';
+                  const analista = row.valoracion?.analista || null;
+                  const analistaTitle = analista?.objetivo_medio !== null && analista?.objetivo_medio !== undefined
+                    ? `Rango ${money(analista.objetivo_bajo, row.moneda)} – ${money(analista.objetivo_alto, row.moneda)}${
+                        analista.numero_analistas != null
+                          ? ` · ${analista.numero_analistas} analistas`
+                          : ''
+                      } · Recomendacion: ${recomendacionLabel(analista.recomendacion)}`
+                    : 'Sin datos de analistas';
                   return (
                     <tr key={row.simbolo}>
                       <td className="market-name">
@@ -521,6 +545,13 @@ export default function MercadoView() {
                             simbolo={row.simbolo}
                             onOpen={() => setDetalle({ simbolo: row.simbolo, precio: row.ultimo })}
                           />
+                        </td>
+                      )}
+                      {mostrarValoracion && (
+                        <td className="num analyst-td" title={analistaTitle}>
+                          {analista?.objetivo_medio !== null && analista?.objetivo_medio !== undefined
+                            ? money(analista.objetivo_medio, row.moneda)
+                            : '—'}
                         </td>
                       )}
                       {mostrarValoracion && (

@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import Modal from './Modal.jsx';
 import { FairValueRange } from './FairValueCell.jsx';
 import { valoracionApi } from '../services/api.js';
+import { recomendacionLabel } from '../utils/analistas.js';
 
 function money(value, moneda = 'USD', decimals = 2) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
@@ -223,6 +224,99 @@ export default function ValoracionDetalleModal({
     f.deuda_total !== null && f.caja_inversiones !== null
       ? Number(f.deuda_total) - Number(f.caja_inversiones)
       : null;
+  const analista = detalle?.analista || null;
+  const analistaPotencial =
+    analista?.objetivo_medio !== null &&
+    analista?.objetivo_medio !== undefined &&
+    precio > 0
+      ? (Number(analista.objetivo_medio) / precio - 1) * 100
+      : null;
+  const analistaTone =
+    analistaPotencial === null ? '' : analistaPotencial > 0 ? 'up' : analistaPotencial < 0 ? 'down' : '';
+  const conteoAnalistas = analista?.conteo || null;
+  const analystBlock =
+    mercado === 'nyse' ? (
+      <section className="valoracion-section analyst-section">
+        <h3>
+          Perspectivas de analistas{' '}
+          <span className="analyst-ref">Referencia · Yahoo Finance</span>
+        </h3>
+        {!analista ? (
+          <p className="valoracion-note">Sin datos de analistas para este simbolo.</p>
+        ) : (
+          <>
+            <div className="analyst-grid">
+              <div className="analyst-main">
+                <span className="muted">Objetivo medio</span>
+                <strong className="analyst-target">{money(analista.objetivo_medio, moneda)}</strong>
+                <span className="muted">
+                  Rango: {money(analista.objetivo_bajo, moneda)} – {money(analista.objetivo_alto, moneda)}
+                </span>
+              </div>
+              <div className="analyst-stat">
+                <span className="muted">Precio actual</span>
+                <strong>{money(precio, moneda)}</strong>
+              </div>
+              <div className="analyst-stat">
+                <span className="muted">Potencial vs objetivo</span>
+                <strong className={analistaTone}>
+                  {analistaPotencial === null
+                    ? '—'
+                    : `${analistaPotencial > 0 ? '+' : ''}${percent(analistaPotencial)}`}
+                </strong>
+              </div>
+              <div className="analyst-stat">
+                <span className="muted">Analistas</span>
+                <strong>{analista.numero_analistas ?? '—'}</strong>
+              </div>
+              <div className="analyst-stat">
+                <span className="muted">Recomendacion</span>
+                <strong>{recomendacionLabel(analista.recomendacion)}</strong>
+                {analista.recomendacion_media !== null &&
+                  analista.recomendacion_media !== undefined && (
+                    <small className="muted">Media {number(analista.recomendacion_media)}</small>
+                  )}
+              </div>
+            </div>
+            {analista.objetivo_medio !== null &&
+              analista.objetivo_medio !== undefined &&
+              analista.objetivo_bajo !== null &&
+              analista.objetivo_bajo !== undefined &&
+              analista.objetivo_alto !== null &&
+              analista.objetivo_alto !== undefined && (
+                <FairValueRange
+                  valor={analista.objetivo_medio}
+                  minimo={analista.objetivo_bajo}
+                  maximo={analista.objetivo_alto}
+                  moneda={moneda}
+                  large
+                />
+              )}
+            {conteoAnalistas && (
+              <div className="analyst-counts">
+                {[
+                  ['Compra fuerte', conteoAnalistas.strongBuy],
+                  ['Compra', conteoAnalistas.buy],
+                  ['Mantener', conteoAnalistas.hold],
+                  ['Venta', conteoAnalistas.sell],
+                  ['Venta fuerte', conteoAnalistas.strongSell],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <span className="muted">{label}</span>
+                    <strong>{value ?? 0}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="valoracion-note">
+              Consenso de analistas de Yahoo Finance como referencia; no forma parte del Fair value
+              de los 12 modelos.
+              {f.fecha_precio ? ` Actualizado: ${String(f.fecha_precio).slice(0, 10)}.` : ''}
+            </p>
+          </>
+        )}
+      </section>
+    ) : null;
 
   return (
     <Modal
@@ -240,17 +334,20 @@ export default function ValoracionDetalleModal({
       {detalle && !loading && (
         <div className="valoracion-detail">
           {!detalle.disponible ? (
-            <div className="valoracion-empty">
-              <p className="muted">
-                {detalle.motivo || 'Sin valoracion disponible para este simbolo.'}
-              </p>
-              {f.ingresos !== undefined && (
+            <>
+              <div className="valoracion-empty">
                 <p className="muted">
-                  No hay fundamentales TTM suficientes para calcular los 12 modelos. El fair value se
-                  mostrara cuando exista una valoracion guardada.
+                  {detalle.motivo || 'Sin valoracion disponible para este simbolo.'}
                 </p>
-              )}
-            </div>
+                {f.ingresos !== undefined && (
+                  <p className="muted">
+                    No hay fundamentales TTM suficientes para calcular los 12 modelos. El fair value se
+                    mostrara cuando exista una valoracion guardada.
+                  </p>
+                )}
+              </div>
+              {analystBlock}
+            </>
           ) : (
             <>
               <section className="valoracion-summary">
@@ -291,6 +388,8 @@ export default function ValoracionDetalleModal({
                 moneda={moneda}
                 large
               />
+
+              {analystBlock}
 
               <div className="valoracion-meta">
                 <span>Corte: {detalle.fecha_corte || '—'}</span>

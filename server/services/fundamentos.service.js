@@ -109,6 +109,7 @@ async function obtenerYahoo(symbol) {
     'financialData',
     'assetProfile',
     'earningsTrend',
+    'recommendationTrend',
   ];
   const opcionesPeriodo = {
     period1: '2021-01-01',
@@ -171,6 +172,9 @@ function normalizarFundamentales(symbol, payload) {
   const keyStats = qs.defaultKeyStatistics || {};
   const financial = qs.financialData || {};
   const profile = qs.assetProfile || {};
+  const trendsRecomendacion = qs.recommendationTrend?.trend || [];
+  const trendActual =
+    trendsRecomendacion.find((item) => item.period === '0m') || trendsRecomendacion[0] || null;
 
   const ttm = ultimoConDatos(payload.trailing || []);
   const ultimoTrimestre = payload.quarterly?.[payload.quarterly.length - 1] || null;
@@ -364,6 +368,22 @@ function normalizarFundamentales(symbol, payload) {
     ttm_origen: usaFinancieros ? 'financialData' : 'timeseries',
     fuente: 'Yahoo Finance',
     dividend_rate: numero(summaryDetail.dividendRate),
+    analista_objetivo_medio: numero(financial.targetMeanPrice),
+    analista_objetivo_bajo: numero(financial.targetLowPrice),
+    analista_objetivo_alto: numero(financial.targetHighPrice),
+    analista_objetivo_mediana: numero(financial.targetMedianPrice),
+    analista_numero: numero(financial.numberOfAnalystOpinions),
+    analista_recomendacion: financial.recommendationKey || null,
+    analista_recomendacion_media: numero(financial.recommendationMean),
+    analista_conteo: trendActual
+      ? {
+          strongBuy: numero(trendActual.strongBuy) ?? 0,
+          buy: numero(trendActual.buy) ?? 0,
+          hold: numero(trendActual.hold) ?? 0,
+          sell: numero(trendActual.sell) ?? 0,
+          strongSell: numero(trendActual.strongSell) ?? 0,
+        }
+      : null,
   };
 
   const hashDatos = { ...datos };

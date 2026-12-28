@@ -331,7 +331,27 @@ function mapValoracion(row) {
   };
 }
 
-function mapResumen(row) {
+function mapAnalista(datos) {
+  if (!datos) return null;
+  const analista = {
+    objetivo_medio: aNumero(datos.analista_objetivo_medio),
+    objetivo_bajo: aNumero(datos.analista_objetivo_bajo),
+    objetivo_alto: aNumero(datos.analista_objetivo_alto),
+    objetivo_mediana: aNumero(datos.analista_objetivo_mediana),
+    numero_analistas: aNumero(datos.analista_numero),
+    recomendacion: datos.analista_recomendacion || null,
+    recomendacion_media: aNumero(datos.analista_recomendacion_media),
+    conteo: datos.analista_conteo || null,
+  };
+  const tieneDatos =
+    analista.objetivo_medio !== null ||
+    analista.objetivo_bajo !== null ||
+    analista.objetivo_alto !== null ||
+    analista.numero_analistas !== null;
+  return tieneDatos ? analista : null;
+}
+
+function mapResumen(row, snapshotDatos = null) {
   const promedio = aNumero(row.promedio);
   return {
     simbolo: row.simbolo,
@@ -348,6 +368,7 @@ function mapResumen(row) {
     actualizado_en: row.created_at,
     disponible: promedio !== null,
     es_override: row.usuario_id !== null,
+    analista: mapAnalista(snapshotDatos),
   };
 }
 
@@ -573,13 +594,25 @@ async function listarResumen({ mercado, usuarioId }) {
      WHERE mercado = $1 AND vigente = true AND usuario_id = $2`,
     [mercado, usuarioId]
   );
+  const { rows: snapshotRows } = await query(
+    `SELECT DISTINCT ON (simbolo) simbolo, datos
+     FROM fundamentales_snapshots
+     WHERE mercado = $1 AND vigente = true
+     ORDER BY simbolo, created_at DESC`,
+    [mercado]
+  );
+  const snapshotsPorSimbolo = new Map(
+    snapshotRows.map((item) => [item.simbolo, item.datos || null])
+  );
   const mapa = new Map();
   for (const row of baseRows) mapa.set(row.simbolo, row);
   for (const row of userRows) mapa.set(row.simbolo, row);
   return {
     mercado,
     actualizado_en: new Date().toISOString(),
-    simbolos: [...mapa.values()].map(mapResumen),
+    simbolos: [...mapa.values()].map((row) =>
+      mapResumen(row, snapshotsPorSimbolo.get(row.simbolo) || null)
+    ),
   };
 }
 
@@ -598,6 +631,15 @@ async function obtenerDetalle({ mercado, simbolo, usuarioId }) {
   const row = user || base;
   const overrides = usuarioId ? await obtenerOverrides(usuarioId, mercado, simboloNormalizado) : null;
 
+  const { rows: snapshotVigenteRows } = await query(
+    `SELECT datos
+     FROM fundamentales_snapshots
+     WHERE mercado = $1 AND simbolo = $2 AND vigente = true
+     ORDER BY created_at DESC LIMIT 1`,
+    [mercado, simboloNormalizado]
+  );
+  const datosVigentes = snapshotVigenteRows[0]?.datos || null;
+
   if (!row) {
     return {
       disponible: false,
@@ -609,6 +651,8 @@ async function obtenerDetalle({ mercado, simbolo, usuarioId }) {
       es_override: false,
       tiene_overrides: Boolean(overrides),
       overrides: overrides || {},
+      analista: mapAnalista(datosVigentes),
+      fundamentales: datosVigentes || {},
     };
   }
 
@@ -641,6 +685,7 @@ async function obtenerDetalle({ mercado, simbolo, usuarioId }) {
     es_override: row.usuario_id !== null,
     tiene_overrides: Boolean(overrides),
     overrides: overrides || {},
+    analista: mapAnalista(datosVigentes || snapshot?.datos),
     fundamentales: snapshot?.datos || {},
     fuente: snapshot?.fuente || null,
     fuente_url: snapshot?.fuente_url || null,
