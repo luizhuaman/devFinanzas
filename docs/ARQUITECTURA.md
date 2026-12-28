@@ -231,6 +231,7 @@ flowchart LR
 | `services/noticias.service.js` | Sincronización RSS (Yahoo Finance por símbolo, CNBC, MarketWatch, WSJ Markets, Investing.com, Nasdaq, The Motley Fool), clasificación, detección de símbolo y deduplicación por URL. |
 | `routes/eventos.routes.js` | Calendario de eventos por mes/tipo/mis activos y `POST /sync` protegido para cron externo. |
 | `routes/mercado.routes.js` | Cotizaciones por mercado (watchlist), alta de símbolos validada contra el proveedor y favoritos por usuario (`GET` enriquecido con `simbolo_id`/`favorito`, `POST /favoritos`, `DELETE /favoritos/:simboloId`). |
+| `services/mercado.service.js` | Yahoo Finance (NYSE: precio, apertura, rango 52s) y TradingView scanner (BVL: precio, apertura, rango 52s, EPS TTM, capitalización); calcula `cambio`/`cambio_pct` contra la apertura en ambos mercados. |
 | `services/mercado.service.js` | Integración con Yahoo Finance (NYSE/NASDAQ) y TradingView scanner (BVL); mapeo, caché TTL 300 s y fallback a caché stale. |
 | `routes/activos.routes.js` | Catálogo de activos: listado y alta validada (usado por los modales de movimientos). |
 | `routes/plantillas.routes.js` | Brokers y versiones de plantillas; configuración por moneda (`PEN`/`USD`) de comisiones `%` compra/venta, costo fijo de operación, `%` impuesto y costos fijos depósito/retiro; vigencia y estados vigente/programada/histórica. |

@@ -39,14 +39,27 @@ const COLUMNS = [
   { key: 'apertura', label: 'Apertura', type: 'number', num: true },
   { key: 'maximo', label: 'Maximo', type: 'number', num: true },
   { key: 'minimo', label: 'Minimo', type: 'number', num: true },
-  { key: 'cambio', label: 'Cambio', type: 'number', num: true },
-  { key: 'cambio_pct', label: 'Cambio %', type: 'number', num: true },
+  {
+    key: 'cambio',
+    label: 'Cambio',
+    type: 'number',
+    num: true,
+    hint: 'Variacion respecto al precio de apertura',
+  },
+  {
+    key: 'cambio_pct',
+    label: 'Cambio %',
+    type: 'number',
+    num: true,
+    hint: 'Variacion porcentual respecto al precio de apertura',
+  },
   { key: 'volumen', label: 'Volumen', type: 'number', num: true },
   {
     key: 'rango_52s',
     label: 'Rango 52 sem.',
     type: 'number',
     num: true,
+    hint: 'Precio minimo y maximo de las ultimas 52 semanas',
     accessor: (row) => {
       const min = Number(row.minimo_52s);
       const max = Number(row.maximo_52s);
@@ -63,6 +76,20 @@ const COLUMNS = [
       }
       return ((price - min) / (max - min)) * 100;
     },
+  },
+  {
+    key: 'eps_ttm',
+    label: 'EPS (TTM)',
+    type: 'number',
+    num: true,
+    hint: 'Ganancia por accion de los ultimos 12 meses',
+  },
+  {
+    key: 'market_cap',
+    label: 'Capitalizacion bursatil',
+    type: 'number',
+    num: true,
+    hint: 'Precio actual x acciones en circulacion',
   },
   {
     key: 'fair_value',
@@ -84,6 +111,8 @@ const PESOS_COLUMNA = {
   cambio_pct: 9,
   volumen: 9,
   rango_52s: 12,
+  eps_ttm: 10,
+  market_cap: 14,
   fair_value: 15,
   upside: 9,
 };
@@ -115,6 +144,15 @@ function volume(value) {
   return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(
     Number(value)
   );
+}
+
+function compactMoney(value, moneda) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+  const formatted = new Intl.NumberFormat('en-US', {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(Number(value));
+  return `${moneda || 'USD'} ${formatted}`;
 }
 
 function dateTimeLabel(value) {
@@ -252,11 +290,13 @@ export default function MercadoView() {
   }
 
   const mostrarValoracion = mercado === 'nyse';
-  const columnas = COLUMNS.filter(
-    (column) =>
-      mostrarValoracion ||
-      (column.key !== 'fair_value' && column.key !== 'upside' && column.key !== 'rango_52s')
-  );
+  const esBvl = mercado === 'bvl';
+  const columnas = COLUMNS.filter((column) => {
+    if (column.key === 'fair_value' || column.key === 'upside') return mostrarValoracion;
+    if (column.key === 'eps_ttm' || column.key === 'market_cap') return esBvl;
+    return true;
+  });
+  const mostrarRango52 = columnas.some((column) => column.key === 'rango_52s');
   const totalPeso = columnas.reduce(
     (total, column) => total + (PESOS_COLUMNA[column.key] || 8),
     0
@@ -391,6 +431,7 @@ export default function MercadoView() {
                       sort={sort}
                       onSort={onSort}
                       className={column.num ? 'num' : ''}
+                      hint={column.hint || ''}
                     />
                   ))}
                 </tr>
@@ -437,7 +478,7 @@ export default function MercadoView() {
                         {number(row.cambio_pct)}%
                       </td>
                       <td className="num">{volume(row.volumen)}</td>
-                      {mostrarValoracion && (
+                      {mostrarRango52 && (
                         <td className="num rango52-td">
                           {row.minimo_52s !== null &&
                           row.minimo_52s !== undefined &&
@@ -450,6 +491,16 @@ export default function MercadoView() {
                             '—'
                           )}
                         </td>
+                      )}
+                      {esBvl && (
+                        <td className="num">
+                          {row.eps_ttm === null || row.eps_ttm === undefined
+                            ? '—'
+                            : money(row.eps_ttm, row.moneda)}
+                        </td>
+                      )}
+                      {esBvl && (
+                        <td className="num">{compactMoney(row.market_cap, row.moneda)}</td>
                       )}
                       {mostrarValoracion && (
                         <td className="fv-td">

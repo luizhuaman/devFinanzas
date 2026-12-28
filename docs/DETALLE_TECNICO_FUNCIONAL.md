@@ -165,12 +165,16 @@ Para el usuario autenticado:
 3. El backend lee la watchlist de `mercado_simbolos` y consulta:
    - **NYSE/NASDAQ** → Yahoo Finance Chart API (gratuita, sin key).
    - **BVL** → TradingView scanner público (`scanner.tradingview.com/peru/scan`, sin key; Yahoo Finance no actualiza BVL desde 2019).
-4. Respuesta `{ mercado, fuente, actualizado_en, stale, simbolos[] }`; cada símbolo NYSE incluye último, apertura, máximo, mínimo, cambio, cambio %, volumen, `minimo_52s`, `maximo_52s`, hora y moneda (rango de 52 semanas tomado del meta de Yahoo Finance).
+4. Respuesta `{ mercado, fuente, actualizado_en, stale, simbolos[] }`; cada símbolo incluye último, apertura, máximo, mínimo, cambio, cambio %, volumen, `minimo_52s`, `maximo_52s`, hora y moneda.
+   - **NYSE (Yahoo):** rango 52 semanas desde `meta.fiftyTwoWeekLow/High`.
+   - **BVL (TradingView):** `price_52_week_low/high` (rango 52 sem.), `earnings_per_share_basic_ttm` (EPS TTM) y `market_cap_basic` (capitalización bursátil en PEN).
+   - **Cambio y Cambio % (ambos mercados):** `cambio = ultimo − apertura`; `cambio_pct = (ultimo − apertura) / apertura × 100` (si `apertura <= 0` → 0). Ya no se usa el cierre anterior.
 5. Caché en memoria del backend con TTL `MARKET_CACHE_TTL_SECONDS` (default `300` s); si el proveedor falla se devuelve la última caché con `stale: true`.
 6. El front refresca automáticamente cada `VITE_MARKET_REFRESH_MS` (default `300000` ms = 5 min) **solo si el mercado está abierto y la pestaña visible**; el botón **Actualizar** sigue disponible manualmente siempre.
 7. “Agregar símbolo” (`POST /api/mercado/simbolos`) valida el ticker contra el proveedor y lo incorpora a la watchlist (`409` si duplicado).
 8. **Horario de mercado**: lunes a viernes `09:00–16:00` hora Perú (`America/Lima`) para NYSE y BVL (sin contemplar feriados). El backend devuelve `sesion: { abierto, horario, zona }`; fuera de horario el front muestra “Mercado cerrado” y pausa el auto-refresh.
-9. **Favoritos (por usuario)**: `GET /api/mercado` agrega `simbolo_id` y `favorito` a cada fila. En la tabla, la estrella dentro de la celda Nombre marca/desmarca el favorito (`POST /api/mercado/favoritos`, `DELETE /api/mercado/favoritos/:simboloId`). El botón estrella on/off junto a **Agregar** filtra la tabla del mercado activo para mostrar solo favoritos (estado persistido en `localStorage` `df_mercado_fav`).
+9. **Cambio vs apertura:** ambas columnas (`Cambio`, `Cambio %`) se calculan contra el precio de apertura de la sesión (tooltip en la cabecera). En BVL, si una acción ilíquida tiene `open = close`, el cambio intradía es 0%.
+10. **Favoritos (por usuario)**: `GET /api/mercado` agrega `simbolo_id` y `favorito` a cada fila. En la tabla, la estrella dentro de la celda Nombre marca/desmarca el favorito (`POST /api/mercado/favoritos`, `DELETE /api/mercado/favoritos/:simboloId`). El botón estrella on/off junto a **Agregar** filtra la tabla del mercado activo para mostrar solo favoritos (estado persistido en `localStorage` `df_mercado_fav`).
 
 ### 6.9 Valoración intrínseca (fair value)
 1. **Reglas:** 12 modelos fijos (P/E, P/S, P/B, EV/EBITDA, EV/EBIT, EV/Revenue; 5Y/10Y DCF Revenue Exit, 5Y/10Y DCF Growth Exit, 5Y/10Y DCF EBITDA Exit). **EPV y DDM Stable Growth se excluyen siempre**. No existen escenarios normalizados ni híbridos: todo se calcula con **TTM literal**.
@@ -219,7 +223,7 @@ Para el usuario autenticado:
 | Calendar | `#/calendar` | Calendario mensual de eventos con navegación por mes, filtros tipo/“Mis activos”, detalle del día y estados de sincronización. | ✅ |
 | Conocimiento | `#/conocimiento` | Tarjetas de temas de inversión y valoración; biblioteca en preparación. | ✅ |
 | Declarito IA | `#/declarito-ia` | Landing del asistente financiero con IA; estado “Próximamente”. | ✅ |
-| Mercado | `#/mercado` | Pestañas NYSE/BVL, tabla a ancho completo (Nombre con estrella de favorito y símbolo debajo, Último, Apertura, Máx, Mín, Cambio, %, Volumen, **Rango 52 sem.**, **Fair value** con barra de rango e icono de detalle, **Upside**; BVL sin las tres últimas), agregar símbolo + botón estrella on/off para ver solo favoritos, auto-refresh 5 min, actualización con fecha y hora. | ✅ |
+| Mercado | `#/mercado` | Pestañas NYSE/BVL, tabla a ancho completo. NYSE: Nombre con estrella de favorito, Último, Apertura, Máx, Mín, Cambio y Cambio % (vs apertura), Volumen, Rango 52 sem., Fair value, Upside. BVL: columnas base + Rango 52 sem. (mín–máx), EPS (TTM) y Capitalización bursátil. Agregar símbolo + botón estrella on/off para ver solo favoritos, auto-refresh 5 min, actualización con fecha y hora. | ✅ |
 
 | Perfil | `#/perfil` | Nombre, email, rol, cerrar sesión. | ✅ |
 | Shell / Layout | — | Sidebar plegable, bottom-nav móvil, topbar con toggle de tema. | ✅ |

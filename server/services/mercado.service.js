@@ -18,6 +18,12 @@ function ttlMs() {
   return (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000;
 }
 
+function finiteOrNull(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function lastValue(list) {
   if (!Array.isArray(list)) return null;
   for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -57,13 +63,11 @@ async function getYahooQuote(row) {
   const maximo = Number(meta.regularMarketDayHigh ?? lastValue(quote.high) ?? ultimo);
   const minimo = Number(meta.regularMarketDayLow ?? lastValue(quote.low) ?? ultimo);
   const volumen = Number(meta.regularMarketVolume ?? lastValue(quote.volume) ?? 0);
-  const previo = Number(meta.chartPreviousClose ?? meta.previousClose);
 
-  let cambio = Number.isFinite(previo) && previo > 0 ? ultimo - previo : Number(meta.fulldayChange);
-  if (!Number.isFinite(cambio)) cambio = 0;
-  let cambioPct =
-    Number.isFinite(previo) && previo > 0 ? (cambio / previo) * 100 : Number(meta.regularMarketChangePercent);
-  if (!Number.isFinite(cambioPct)) cambioPct = 0;
+  const cambio =
+    Number.isFinite(apertura) && apertura > 0 ? ultimo - apertura : 0;
+  const cambioPct =
+    Number.isFinite(apertura) && apertura > 0 ? (cambio / apertura) * 100 : 0;
 
   return {
     simbolo: row.simbolo,
@@ -76,12 +80,8 @@ async function getYahooQuote(row) {
     cambio,
     cambio_pct: cambioPct,
     volumen,
-    minimo_52s: Number.isFinite(Number(meta.fiftyTwoWeekLow))
-      ? Number(meta.fiftyTwoWeekLow)
-      : null,
-    maximo_52s: Number.isFinite(Number(meta.fiftyTwoWeekHigh))
-      ? Number(meta.fiftyTwoWeekHigh)
-      : null,
+    minimo_52s: finiteOrNull(meta.fiftyTwoWeekLow),
+    maximo_52s: finiteOrNull(meta.fiftyTwoWeekHigh),
     hora: meta.regularMarketTime
       ? new Date(meta.regularMarketTime * 1000).toISOString()
       : new Date().toISOString(),
@@ -117,11 +117,13 @@ async function getBvlQuotes(rows) {
         'open',
         'high',
         'low',
-        'change',
-        'change_abs',
         'volume',
         'currency',
         'description',
+        'price_52_week_high',
+        'price_52_week_low',
+        'earnings_per_share_basic_ttm',
+        'market_cap_basic',
       ],
     }),
   });
@@ -137,17 +139,26 @@ async function getBvlQuotes(rows) {
   for (const row of rows) {
     const d = bySymbol.get(row.simbolo);
     if (!d || !Number.isFinite(Number(d[1]))) continue;
+    const ultimo = Number(d[1]);
+    const apertura = Number(d[2] ?? d[1]);
+    const cambio = Number.isFinite(apertura) && apertura > 0 ? ultimo - apertura : 0;
+    const cambioPct =
+      Number.isFinite(apertura) && apertura > 0 ? (cambio / apertura) * 100 : 0;
     simbolos.push({
       simbolo: row.simbolo,
-      nombre: nombreCorto(row.simbolo, d[9] || row.nombre),
-      moneda: d[8] || row.moneda,
-      ultimo: Number(d[1]),
-      apertura: Number(d[2] ?? d[1]),
+      nombre: nombreCorto(row.simbolo, d[7] || row.nombre),
+      moneda: d[6] || row.moneda,
+      ultimo,
+      apertura,
       maximo: Number(d[3] ?? d[1]),
       minimo: Number(d[4] ?? d[1]),
-      cambio: Number(d[6] ?? 0),
-      cambio_pct: Number(d[5] ?? 0),
-      volumen: Number(d[7] ?? 0),
+      cambio,
+      cambio_pct: cambioPct,
+      volumen: Number(d[5] ?? 0),
+      minimo_52s: finiteOrNull(d[9]),
+      maximo_52s: finiteOrNull(d[8]),
+      eps_ttm: finiteOrNull(d[10]),
+      market_cap: finiteOrNull(d[11]),
       hora: fetchedAt,
     });
   }
