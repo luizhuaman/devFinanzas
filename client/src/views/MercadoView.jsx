@@ -5,6 +5,7 @@ import SortableTh from '../components/SortableTh.jsx';
 import FairValueCell from '../components/FairValueCell.jsx';
 import ValoracionDetalleModal from '../components/ValoracionDetalleModal.jsx';
 import { sortRows, toggleSort } from '../utils/sort.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const REFRESH_MS = Number(import.meta.env.VITE_MARKET_REFRESH_MS) || 300000;
 
@@ -167,6 +168,7 @@ function dateTimeLabel(value) {
 }
 
 export default function MercadoView() {
+  const { user } = useAuth();
   const [mercado, setMercado] = useState(
     () => window.localStorage.getItem('df_mercado_tab') || 'nyse'
   );
@@ -185,6 +187,7 @@ export default function MercadoView() {
   );
   const [favBusy, setFavBusy] = useState({});
   const requestRef = useRef(0);
+  const userIdRef = useRef(user?.id || null);
 
   useEffect(() => {
     window.localStorage.setItem('df_mercado_tab', mercado);
@@ -193,6 +196,15 @@ export default function MercadoView() {
   useEffect(() => {
     window.localStorage.setItem('df_mercado_fav', soloFavoritos ? '1' : '0');
   }, [soloFavoritos]);
+
+  useEffect(() => {
+    const nextUserId = user?.id || null;
+    if (userIdRef.current !== nextUserId) {
+      userIdRef.current = nextUserId;
+      setSoloFavoritos(false);
+      window.localStorage.removeItem('df_mercado_fav');
+    }
+  }, [user?.id]);
 
   const load = useCallback(
     async (target, { silent = false } = {}) => {

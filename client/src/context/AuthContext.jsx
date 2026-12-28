@@ -33,8 +33,13 @@ export function AuthProvider({ children }) {
     loadSession();
   }, [loadSession]);
 
+  function resetUserUiPreferences() {
+    window.localStorage.removeItem('df_mercado_fav');
+  }
+
   async function login(email, password) {
     const data = await authApi.login(email, password);
+    resetUserUiPreferences();
     setTokens(data);
     setUser(data.user);
     return data.user;
@@ -42,6 +47,7 @@ export function AuthProvider({ children }) {
 
   async function register(nombre, email, password) {
     const data = await authApi.register(nombre, email, password);
+    resetUserUiPreferences();
     setTokens(data);
     setUser(data.user);
     return data.user;
@@ -49,6 +55,7 @@ export function AuthProvider({ children }) {
 
   function logout() {
     clearTokens();
+    resetUserUiPreferences();
     setUser(null);
     if (window.location.hash !== '#/login') {
       window.location.hash = '#/login';
